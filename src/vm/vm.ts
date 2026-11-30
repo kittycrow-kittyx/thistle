@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { VmFiles } from "./files.js";
 import { recoverAsync, bad, KErr, indexedValue } from "../core/err.js";
 import { wasiErrnoNumbers as eno } from "../core/errno.js";
@@ -246,14 +247,14 @@ export class Vm {
   private pop(): number { const sp = this.reg(14) >>> 0, n = this.u32(sp); this.r[14] = sp + 4 | 0; return n; }
 
   private exec(at: number, n: number): void {
-    const q = this.exe.sec.find(x => x.flg.includes("x") && at >= x.addr && at + n <= x.addr + x.size) ?? null;
+    const q = fallbackValue(this.exe.sec.find(x => x.flg.includes("x") && at >= x.addr && at + n <= x.addr + x.size), () => null);
     if (!q) bad("EACCES", `execute at 0x${at.toString(16)}`);
   }
 
   private mem(at: number, n: number, wr = false): void {
     if (!Number.isSafeInteger(at) || !Number.isSafeInteger(n) || n < 0 || at + n > this.m.length) bad("ERANGE", `native memory access at 0x${at.toString(16)}`);
     if (!n) return;
-    const q = this.exe.sec.find(x => at >= x.addr && at + n <= x.addr + x.size) ?? null;
+    const q = fallbackValue(this.exe.sec.find(x => at >= x.addr && at + n <= x.addr + x.size), () => null);
     const mapped = !!q || at >= this.floor && at + n <= this.brk || at >= Math.max(this.stackAt, this.brk + 65536);
     if (!mapped) bad("ERANGE", `unmapped native memory at 0x${at.toString(16)}`);
     if (wr && q !== null && !q.flg.includes("w")) bad("EACCES", `write to ${q.name}`);

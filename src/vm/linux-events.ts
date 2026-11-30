@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { mappedValue } from "../core/err.js";
 import { Fd } from "../core/proc.js";
 import { Pipe } from "../io/stream.js";
@@ -180,7 +181,7 @@ export class RvLinuxEvents {
   }
 
   readiness(fd: number, mask: number): number | null {
-    const target = this.devices.get(fd) ?? (this.sys.p.fds.get(fd));
+    const target = fallbackValue(this.devices.get(fd), () => this.sys.p.fds.get(fd));
     return target ? this.ready(target) & mask : null;
   }
 
@@ -202,7 +203,7 @@ export class RvLinuxEvents {
     if (op !== 1 && op !== 3) return -22;
     if (op === 1 && present) return -17;
     if (op === 3 && !present) return -2;
-    const target = this.devices.get(fd) ?? (this.sys.p.fds.get(fd));
+    const target = fallbackValue(this.devices.get(fd), () => this.sys.p.fds.get(fd));
     if (!target) return -9;
     if (!(target instanceof Fd) && target.kind === "epoll") return -22;
     if (target instanceof Fd && target.path && !target.input && !target.output) return -1;

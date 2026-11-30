@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { recoverAsync, KErr, bad } from "../core/err.js";
 
 export type Hdr = Record<string, string>;
@@ -107,7 +108,7 @@ export class Net {
       const q: DReq = { url, method: verb, hdr: { "user-agent": "Thistle/2.2.0", ...(r.hdr ?? {}) }, max, body };
       const x = await this.dev.req(q, signal);
       this.rx += x.body.length;
-      const location = x.hdr.location ?? null;
+      const location = fallbackValue(x.hdr.location, () => null);
       if (!moved.has(x.status) || !location) return { ...x, hops };
       if (n >= redirs) bad("ELOOP", `too many redirects: ${r.url}`);
       hops.push(url);

@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { VmFiles } from "./files.js";
 import { recoverAsync, bad, KErr, mappedValue } from "../core/err.js";
 import type { Sig } from "../core/proc.js";
@@ -352,7 +353,7 @@ export class Vm64 {
   }
 
   private exec(at: bigint, n: number): void {
-    const end = at + BigInt(n), q = this.exe.sec.find(x => x.flg.includes("x") && at >= BigInt(x.addr) && end <= BigInt(x.addr + x.size)) ?? null;
+    const end = at + BigInt(n), q = fallbackValue(this.exe.sec.find(x => x.flg.includes("x") && at >= BigInt(x.addr) && end <= BigInt(x.addr + x.size)), () => null);
     if (!q) bad("EACCES", `execute at 0x${at.toString(16)}`);
   }
 
@@ -360,7 +361,7 @@ export class Vm64 {
     const end = at + BigInt(n);
     if (at < 0n || !Number.isSafeInteger(n) || n < 0 || end > this.m.top) bad("ERANGE", `thistle64 memory at 0x${at.toString(16)}`);
     if (!n) return;
-    const q = this.exe.sec.find(x => at >= BigInt(x.addr) && end <= BigInt(x.addr + x.size)) ?? null;
+    const q = fallbackValue(this.exe.sec.find(x => at >= BigInt(x.addr) && end <= BigInt(x.addr + x.size)), () => null);
     const mapped = !!q || at >= this.floor && end <= this.brk || at >= (this.stackAt > this.brk + 1024n * 1024n ? this.stackAt : this.brk + 1024n * 1024n);
     if (!mapped) bad("ERANGE", `unmapped thistle64 memory at 0x${at.toString(16)}`);
     if (wr && q !== null && !q.flg.includes("w")) bad("EACCES", `write to ${q.name}`);

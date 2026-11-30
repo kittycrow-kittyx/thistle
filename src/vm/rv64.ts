@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 // This module composes kernel, toolchain or integration-test boundaries and intentionally imports their contracts.
 //@cg-expect-warning
 import { errnoNumbers as eno } from "../core/errno.js";
@@ -156,8 +157,7 @@ const LINUX_WINSIZE_SIZE = 8;
 const terminalFromFd = (
   fd: Fd,
 ): TerminalState | null =>
-  withValue(fd.input, value => value.tty) ??
-  withValue(fd.output, value => value.tty);
+  fallbackValue(withValue(fd.input, value => value.tty), () => withValue(fd.output, value => value.tty));
 
 interface Vf {
   x: BigInt64Array;
@@ -500,7 +500,7 @@ export class Rv64 {
     }
     const ra = ux(thistleHartGetX(memory, hart, 1));
     const sp = ux(thistleHartGetX(memory, hart, 2));
-    const imageSegment = (this.seg.find(segment => pc >= segment.at && pc < segment.end) ?? null);
+    const imageSegment = (fallbackValue(this.seg.find(segment => pc >= segment.at && pc < segment.end), () => null));
     const image = imageSegment
       ? `${imageSegment.name} flags=${imageSegment.flg}`
       : "none";
@@ -513,7 +513,7 @@ export class Rv64 {
       const destination = 8 + (instruction >>> 2 & 7);
       const offset = (instruction << 1 & 0xc0) | (instruction >>> 7 & 0x38);
       const address = ux(thistleHartGetX(memory, hart, source) + BigInt(offset));
-      const region = (this.seg.find(segment => address >= segment.at && address + 8n <= segment.end) ?? null);
+      const region = (fallbackValue(this.seg.find(segment => address >= segment.at && address + 8n <= segment.end), () => null));
       let anonymous = "unmapped";
       for (let index = 0; index < count; index++) {
         const at = exports.thistleProcessMapAddress(0, hart, index);
@@ -526,7 +526,7 @@ export class Rv64 {
         }
       }
       const frame = exports.thistleGuestPage(0, hart, address, 0) >>> 0;
-      access = `C.LD x${destination},${offset}(x${source}) address=0x${address.toString(16)} frame=0x${frame.toString(16)} anon=${anonymous} segment=${withValue(region ?? null, value => value.name) ?? "none"}`;
+      access = `C.LD x${destination},${offset}(x${source}) address=0x${address.toString(16)} frame=0x${frame.toString(16)} anon=${anonymous} segment=${fallbackValue(withValue(region, value => value.name), () => "none")}`;
     }
     const traceView = new DataView(memory.buffer);
     // The faulting C.LD follows an earlier "ld a4, 0(a1)". Inspect the
@@ -673,7 +673,7 @@ export class Rv64 {
     const state = this.thistleThreads ?? bad("EPROTO", "no Thistle thread runtime");
     const address = ux(at);
     if (address) { this.mem(address, 4, true); state.clearTid.set(this.thistleActiveHart, address); }
-    return BigInt(state.tids.get(this.thistleActiveHart) ?? this.s.pid);
+    return BigInt(fallbackValue(state.tids.get(this.thistleActiveHart), () => this.s.pid));
   }
 
   private thistleThreadExit(hart: number, code: number): void {
@@ -911,7 +911,7 @@ export class Rv64 {
       case 175: return BigInt(this.s.euid);
       case 176: return BigInt(this.s.gid);
       case 177: return BigInt(this.s.egid);
-      case 178: return BigInt(withValue(this.thistleThreads, value => mappedValue(value.tids, this.thistleActiveHart)) ?? this.s.pid);
+      case 178: return BigInt(fallbackValue(withValue(this.thistleThreads, value => mappedValue(value.tids, this.thistleActiveHart)), () => this.s.pid));
       case 179: return this.sysinfo(ux(arg0));
       case 198: return BigInt(this.socket(
         this.nat(arg0, "socket domain", 0x7fffffff),
@@ -1014,7 +1014,7 @@ export class Rv64 {
 
   private async wait4(pid0: bigint, st: bigint, fl0: bigint, ru: bigint): Promise<bigint> {
     const pid = hostNumber(pid0, "wait pid"), fl = this.nat(fl0, "wait flags", 0x7fffffff);
-    const p = (pid > 0 ? (mappedValue(this.s.k.procs, pid)) : ([...this.s.p.kids].map(n => (mappedValue(this.s.k.procs, n))).find(q => q !== null) ?? null)) ?? bad("ECHILD", String(pid));
+    const p = fallbackValue(pid > 0 ? mappedValue(this.s.k.procs, pid) : fallbackValue([...this.s.p.kids].map(n => mappedValue(this.s.k.procs, n)).find(q => q !== null), () => null), () => bad("ECHILD", String(pid)));
     if (p.ppid !== this.s.pid) bad("ECHILD", String(pid));
     if ((fl & 1) && !p.completed) return 0n;
     const code = await p.done, sig = p.sig;
@@ -1034,13 +1034,13 @@ export class Rv64 {
   private copyFds(src: Array<[number, Fd]>, hold = false): Map<number, Fd> {
     const out = new Map<number, Fd>();
     for (const [n, f] of src) {
-      if (hold) { withValue(withValue(f.input ?? null, value => value.holdR) ?? null, callable => callable.call(f.input)); withValue(withValue(f.output ?? null, value => value.hold) ?? null, callable => callable.call(f.output)); }
+      if (hold) { withValue(fallbackValue(withValue(f.input, value => value.holdR), () => null), callable => callable.call(f.input)); withValue(fallbackValue(withValue(f.output, value => value.hold), () => null), callable => callable.call(f.output)); }
       const q = new Fd(f.input, f.output, f.path, { rd: f.rd, wr: f.wr, add: f.add, clo: f.clo }); q.pos = f.pos; out.set(n, q);
     }
     return out;
   }
 
-  private dropFds(a: Fd[]): void { for (const f of a) { withValue(withValue(f.input ?? null, value => value.releaseR) ?? null, callable => callable.call(f.input)); withValue(withValue(f.output ?? null, value => value.close) ?? null, callable => callable.call(f.output)); } }
+  private dropFds(a: Fd[]): void { for (const f of a) { withValue(fallbackValue(withValue(f.input, value => value.releaseR), () => null), callable => callable.call(f.input)); withValue(fallbackValue(withValue(f.output, value => value.close), () => null), callable => callable.call(f.output)); } }
 
   private vec(at0: bigint): string[] {
     if (!at0) return [];
@@ -1202,7 +1202,7 @@ export class Rv64 {
     }
     if (cmd === 1) return f.clo ? 1 : 0;
     if (cmd === 2) { f.clo = !!(this.nat(arg, "descriptor flags", 0x7fffffff) & 1); return 0; }
-    if (cmd === 3) return this.events.flags(fd) ?? (f.rd && f.wr ? O_RDWR : f.wr ? O_WRONLY : 0);
+    if (cmd === 3) return fallbackValue(this.events.flags(fd), () => f.rd && f.wr ? O_RDWR : f.wr ? O_WRONLY : 0);
     if (cmd === 4) {
       const flags = this.nat(arg, "descriptor flags", 0x7fffffff);
       (!this.events.setStatusFlags(fd, flags)) && (f.add = !!(flags & O_APPEND));
@@ -1219,8 +1219,7 @@ export class Rv64 {
     at: bigint,
   ): bigint {
     const descriptor =
-      this.s.p.fds.get(fd) ??
-      bad("EBADF", String(fd));
+      fallbackValue(this.s.p.fds.get(fd), () => bad("EBADF", String(fd)));
 
     const tty = terminalFromFd(descriptor);
 
@@ -1365,7 +1364,7 @@ case !!(fd >= 0 && !this.s.p.fds.has(fd)): {
 
 break; }
 case !!(fd >= 0): {
-        revents = this.events.readiness(fd, this.m.u16(p + 4n)) ?? 0;
+        revents = fallbackValue(this.events.readiness(fd, this.m.u16(p + 4n)), () => 0);
 
 break; }
 }
@@ -1678,8 +1677,7 @@ default: { q = [MASK, MASK]; }
     if (at < 0n) return at;
     let populated = false;
     try {
-      const range = mappedRanges(this.s.p.native).find(mapping => mapping.at === at)
-        ?? bad("EPROTO", "missing canonical file mapping");
+      const range = fallbackValue(mappedRanges(this.s.p.native).find(mapping => mapping.at === at), () => bad("EPROTO", "missing canonical file mapping"));
       this.populateMapping(range);
       populated = true;
       return at;
@@ -1694,8 +1692,7 @@ default: { q = [MASK, MASK]; }
     this.flushShared(old, this.nat(oldSize, "remapped range", Number.MAX_SAFE_INTEGER));
     const result = thistleRemapHostFile(requireValue(this.nativeMemory, "canonical memory"), this.thistleActiveHart);
     if (result < 0n || newSize <= oldSize) return result;
-    const range = mappedRanges(this.s.p.native).find(mapping => mapping.at === ux(result))
-      ?? bad("EPROTO", "missing resized mapping");
+    const range = fallbackValue(mappedRanges(this.s.p.native).find(mapping => mapping.at === ux(result)), () => bad("EPROTO", "missing resized mapping"));
     const start = ux(result) + oldSize;
     this.m.populate(start, HostBacking.forMapping(this.s.p.native).readMapping(this.s.p.native, range.index, start, this.nat(newSize - oldSize, "mapping growth", Number.MAX_SAFE_INTEGER)));
     return result;
