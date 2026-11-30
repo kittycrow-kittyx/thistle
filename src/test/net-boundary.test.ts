@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KErr } from "../core/err.js";
+import { KErr, recoverAsync } from "../core/err.js";
 import { Net, NetDev, MissingNetworkDevice, netRequest } from "../net/net.js";
 import { FetchDev, hostNet } from "../net/host-fetch.js";
 import { createHostKernel } from "../core/host-kernel.js";
@@ -50,4 +50,26 @@ test("direct host kernel receives network and WASI host capabilities", () => {
   const kernel = createHostKernel();
   assert.ok(kernel.net.dev instanceof FetchDev);
   assert.ok(kernel.wasiGuest instanceof HostWasiRunner);
+});
+
+test("host recovery starts immediately, retains errno identity and never retries the failure handler", async () => {
+  const denied = new KErr("EACCES");
+  for (const delayed of [false, true]) {
+    let started = false, handled = 0;
+    const result = recoverAsync((): Promise<number> => {
+      started = true;
+      if (delayed) return Promise.reject(denied);
+      throw denied;
+    }, error => {
+      handled++;
+      assert.equal(error, denied);
+      throw error;
+    });
+    assert.equal(started, true);
+    await assert.rejects(result, (error: Error) => error === denied);
+    assert.equal(handled, 1);
+  }
+  await assert.rejects(recoverAsync<number>(() => Promise.reject<number>("transport stopped"),
+    error => { throw error; }, message => new KErr("EIO", message)),
+    { name: "KErr", code: "EIO", message: "transport stopped" });
 });

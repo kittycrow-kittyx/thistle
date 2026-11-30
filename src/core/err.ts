@@ -1,9 +1,16 @@
+import { recover } from "../../thistle-asm/outcome.js";
+import type { Operations } from "../../thistle-asm/outcome.js";
+import { indexOr, mapOr } from "../../thistle-asm/checked.js";
+export { recover };
+export type { Operations };
+export { fallbackValue, indexOr, mapOr, recordOr, findOr, popOr, lastOr, codePointOr, shiftOr } from "../../thistle-asm/checked.js";
+
 export type Errno =
   | "EACCES" | "EAGAIN" | "EBADF" | "EBUSY" | "ECHILD" | "EEXIST"
-  | "EFAULT" | "EFBIG" | "EINTR" | "EINVAL" | "EIO" | "EISDIR" | "ELOOP" | "EMFILE"
+  | "EXDEV" | "EFAULT" | "EFBIG" | "EINTR" | "EINVAL" | "EIO" | "EISDIR" | "ELOOP" | "EMFILE"
   | "ENAMETOOLONG" | "ENFILE" | "ENOENT" | "ENOEXEC" | "ENOMEM"
   | "ENETUNREACH" | "ENOSPC" | "ENOSYS" | "ENOTDIR" | "ENOTEMPTY" | "ENOTSUP"
-  | "EPERM" | "EPIPE" | "EPROTO" | "ERANGE" | "EROFS" | "ESRCH" | "ETIMEDOUT";
+  | "EPERM" | "EPIPE" | "ESPIPE" | "EPROTO" | "ERANGE" | "EROFS" | "ESRCH" | "ETIMEDOUT";
 
 export class KErr extends Error {
   constructor(public readonly code: Errno, msg: string = code) {
@@ -27,6 +34,20 @@ export function requireValue<T>(value: T | null, expression: string): T {
   return value;
 }
 
+/** Read an optional array slot with an explicit missing-value result. */
+export function indexedValue<T>(values: ArrayLike<T>, index: number): T | null;
+export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F): T | F;
+export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F | null = null): T | F | null {
+  return indexOr(values, index, () => fallback);
+}
+
+/** Read an optional map entry with an explicit missing-value result. */
+export function mappedValue<K, V>(values: ReadonlyMap<K, V>, key: K): V | null;
+export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F): V | F;
+export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F | null = null): V | F | null {
+  return mapOr(values, key, () => fallback);
+}
+
 /** Apply an operation only when its input is present. */
 export function withValue<T, R>(value: T | null, use: (value: T) => R): R | null {
   if (value === null) return null;
@@ -36,4 +57,23 @@ export function withValue<T, R>(value: T | null, use: (value: T) => R): R | null
 /** Enforce an invariant while preserving control-flow narrowing and lazy errors. */
 export function ensure<T>(condition: T, failure: () => never): asserts condition {
   if (!condition) failure();
+}
+
+/** Probe an operation that permits specific guest errno results. Unexpected failures propagate. */
+export function probe<T>(operations: Operations, operation: () => T, allowed: readonly Errno[]): T | null {
+  return recover(operations, operation, error => {
+    if (error instanceof KErr && allowed.includes(error.code)) return null;
+    throw error;
+  });
+}
+
+/** Start immediately; the async return converts a synchronous throw into a rejection. */
+async function startHostOperation<T>(operation: () => Promise<T>): Promise<T> {
+  return operation();
+}
+
+/** Translate both immediate throws and delayed rejections at the same host boundary. */
+export function recoverAsync<T>(operation: () => Promise<T>, failure: (error: Error) => T | Promise<T>, foreign: (message: string) => Error = message => new Error(message)): Promise<T> {
+  return startHostOperation(operation).catch(<Reason>(reason: Reason) =>
+    failure(reason instanceof Error ? reason : foreign(String(reason))));
 }

@@ -5,7 +5,7 @@
       "name": "ThistleASM",
       "repository": "kittycrow-kittyx/thistle-asm",
       "path": "thistle-asm",
-      "commit": "92669473f6581c72c14b3c73ec9fa47773abaa71",
+      "commit": "7b2867560e73adad2f19845d0f24412de8b175d7",
       "relationship": "runtime",
       "direct": true,
       "updatePolicy": "pull-request"

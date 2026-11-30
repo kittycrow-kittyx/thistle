@@ -1,3 +1,5 @@
+import { mapOr } from "../core/err.js";
+import { mappedValue } from "../core/err.js";
 import { Fd } from "../core/proc.js";
 import { Pipe } from "../io/stream.js";
 import type { Sys } from "../core/sys.js";
@@ -37,6 +39,18 @@ export class RvLinuxEvents {
   private readonly devices = new Map<number, Device>();
   private readonly waiters = new Set<() => void>();
   private readonly pipeSubscriptions = new Map<Pipe, () => void>();
+  private disposed = false;
+
+  private get interrupted(): boolean { return this.disposed || this.sys.p.ac.signal.aborted; }
+
+  /** Expire pending operations before the guest image or its hart can be reused. */
+  dispose(): void {
+    this.disposed = true;
+    for (const unsubscribe of this.pipeSubscriptions.values()) unsubscribe();
+    this.pipeSubscriptions.clear();
+    for (const wake of this.waiters) wake();
+    this.devices.clear();
+  }
 
   constructor(
     private readonly sys: Sys,
@@ -70,7 +84,7 @@ export class RvLinuxEvents {
   }
 
   duplicate(oldFd: number, newFd: number): void {
-    const device = (this.devices.get(oldFd) ?? null);
+    const device = (mappedValue(this.devices, oldFd));
     if (!device || oldFd === newFd) return;
     this.detach(newFd);
     device.refs++;
@@ -87,7 +101,7 @@ export class RvLinuxEvents {
   }
 
   private detach(fd: number): void {
-    const device = (this.devices.get(fd) ?? null);
+    const device = (mappedValue(this.devices, fd));
     if (!device) return;
     this.devices.delete(fd);
     device.refs--;
@@ -103,27 +117,29 @@ export class RvLinuxEvents {
   }
 
   flags(fd: number): number | null {
-    const device = (this.devices.get(fd) ?? null);
+    const device = (mappedValue(this.devices, fd));
     if (!device) return null;
     return 2 | (device.kind === "eventfd" && device.nonblock ? NONBLOCK : 0);
   }
 
   setStatusFlags(fd: number, flags: number): boolean {
-    const device = (this.devices.get(fd) ?? null);
+    const device = (mappedValue(this.devices, fd));
     if (!device) return false;
     if (device.kind === "eventfd") device.nonblock = !!(flags & NONBLOCK);
     return true;
   }
 
   async read(fd: number, at: bigint, length: number): Promise<bigint | null> {
-    const device = (this.devices.get(fd) ?? null);
+    const device = (mappedValue(this.devices, fd));
     if (!device) return null;
     if (device.kind !== "eventfd" || length < 8) return -22n;
+    if (this.interrupted) return -4n;
     this.check(at, 8, true);
     while (device.value === 0n) {
       if (device.nonblock) return -11n;
       await this.waitChange(-1);
-      if (!this.devices.has(fd)) return -9n;
+      if (this.interrupted) return -4n;
+      if ((mappedValue(this.devices, fd)) !== device) return -9n;
     }
     const result = device.semaphore ? 1n : device.value;
     device.value = device.semaphore ? device.value - 1n : 0n;
@@ -133,16 +149,18 @@ export class RvLinuxEvents {
   }
 
   async write(fd: number, at: bigint, length: number): Promise<bigint | null> {
-    const device = (this.devices.get(fd) ?? null);
+    const device = (mappedValue(this.devices, fd));
     if (!device) return null;
     if (device.kind !== "eventfd" || length < 8) return -22n;
+    if (this.interrupted) return -4n;
     this.check(at, 8, false);
     const value = this.memory().u64(at);
     if (value === 0xffffffffffffffffn) return -22n;
     while (value > MAX_COUNTER - device.value) {
       if (device.nonblock) return -11n;
       await this.waitChange(-1);
-      if (!this.devices.has(fd)) return -9n;
+      if (this.interrupted) return -4n;
+      if ((mappedValue(this.devices, fd)) !== device) return -9n;
     }
     device.value += value;
     this.changed();
@@ -163,12 +181,12 @@ export class RvLinuxEvents {
   }
 
   readiness(fd: number, mask: number): number | null {
-    const target = this.devices.get(fd) ?? (this.sys.p.fds.get(fd) ?? null);
+    const target = mapOr(this.devices, fd, () => this.sys.p.fds.get(fd));
     return target ? this.ready(target) & mask : null;
   }
 
   ctl(epfd: number, op: number, fd: number, at: bigint): number {
-    const poller = (this.devices.get(epfd) ?? null);
+    const poller = (mappedValue(this.devices, epfd));
     if (!poller || poller.kind !== "epoll") return -9;
     if (!this.sys.p.fds.has(fd)) return -9;
     if (epfd === fd) return -22;
@@ -185,7 +203,7 @@ export class RvLinuxEvents {
     if (op !== 1 && op !== 3) return -22;
     if (op === 1 && present) return -17;
     if (op === 3 && !present) return -2;
-    const target = this.devices.get(fd) ?? (this.sys.p.fds.get(fd) ?? null);
+    const target = mapOr(this.devices, fd, () => this.sys.p.fds.get(fd));
     if (!target) return -9;
     if (!(target instanceof Fd) && target.kind === "epoll") return -22;
     if (target instanceof Fd && target.path && !target.input && !target.output) return -1;
@@ -221,16 +239,18 @@ export class RvLinuxEvents {
   }
 
   async wait(epfd: number, at: bigint, limit: number, timeout: number): Promise<number> {
-    const poller = (this.devices.get(epfd) ?? null);
+    const poller = (mappedValue(this.devices, epfd));
     if (!poller || poller.kind !== "epoll") return -9;
     if (limit < 1 || limit > 4096 || timeout < -1) return -22;
     if (!at) return -14;
+    if (this.interrupted) return -4;
     this.check(at, limit * 12, true);
-    let count = this.collect(poller, at, limit);
+    const count = this.collect(poller, at, limit);
     if (count || timeout === 0) return count;
     await this.waitChange(timeout);
-    count = this.collect(poller, at, limit);
-    return (this.devices.get(epfd) ?? null) === poller ? count : -9;
+    if (this.interrupted) return -4;
+    if ((mappedValue(this.devices, epfd)) !== poller) return -9;
+    return this.collect(poller, at, limit);
   }
 
   private refreshPipeWatches(): void {
@@ -265,14 +285,18 @@ export class RvLinuxEvents {
   }
 
   private async waitChange(timeout: number): Promise<void> {
+    if (this.interrupted) return;
+    const signal = this.sys.p.ac.signal;
     await new Promise<void>(resolve => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const finish = (): void => {
         this.waiters.delete(finish);
+        signal.removeEventListener("abort", finish);
         if (timer !== null) clearTimeout(timer);
         resolve();
       };
       this.waiters.add(finish);
+      signal.addEventListener("abort", finish, { once: true });
       if (timeout >= 0) timer = setTimeout(finish, timeout);
     });
   }
