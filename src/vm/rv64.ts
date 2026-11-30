@@ -158,6 +158,16 @@ const terminalFromFd = (
 ): TerminalState | null =>
   fallbackValue(withValue(fd.input, value => value.tty), () => withValue(fd.output, value => value.tty));
 
+/** Linux register operands captured together before dispatch or an asynchronous host call. */
+interface LinuxSyscallArgs {
+  readonly arg0: bigint;
+  readonly arg1: bigint;
+  readonly arg2: bigint;
+  readonly arg3: bigint;
+  readonly arg4: bigint;
+  readonly arg5: bigint;
+}
+
 interface Vf {
   x: BigInt64Array;
   f: BigUint64Array;
@@ -745,7 +755,7 @@ export class Rv64 {
     return -BigInt(eno[error.code]);
   }
 
-  private async call(n: number): Promise<bigint> {
+  private call(n: number): Promise<bigint> {
     // Capture the issuing hart's six Linux syscall operands before any asynchronous host operation.
     const memory = this.nativeMemory;
     if (memory === null) return bad("EPROTO", "syscall without canonical memory");
@@ -756,6 +766,26 @@ export class Rv64 {
     const arg3 = thistleHartGetX(memory, hart, 13);
     const arg4 = thistleHartGetX(memory, hart, 14);
     const arg5 = thistleHartGetX(memory, hart, 15);
+    const args = { arg0, arg1, arg2, arg3, arg4, arg5 };
+    if (n < 43 || n === 276) return this.callPathControl(n, args);
+    if (n < 63) return this.callFileMetadata(n, args);
+    if (n < 93) return this.callFileIo(n, args);
+    if (n < 143) return this.callScheduling(n, args);
+    if (n < 198) return this.callIdentity(n, args);
+    return this.callMemoryProcess(n, args);
+  }
+
+  /** Report an unsupported Linux syscall once per execution instance. */
+  private unsupportedSyscall(n: number): bigint {
+    if (!this.miss.has(n)) {
+      this.miss.add(n);
+      this.s.k.log(`rv64: unsupported syscall ${n}`);
+    }
+    return -38n;
+  }
+
+  private async callPathControl(n: number, args: LinuxSyscallArgs): Promise<bigint> {
+    const { arg0, arg1, arg2, arg3, arg4 } = args;
     switch (n) {
       case 17: { const b = enc(this.s.cwd + "\0"); return BigInt(this.copy(b, ux(arg0), this.nat(arg1, "getcwd length", MAX_IO))); }
       case 19: return BigInt(this.events.createEventfd(
@@ -808,6 +838,13 @@ export class Rv64 {
         this.s.mv(from, to);
         return 0n;
       }
+      default: return this.unsupportedSyscall(n);
+    }
+  }
+
+  private async callFileMetadata(n: number, args: LinuxSyscallArgs): Promise<bigint> {
+    const { arg0, arg1, arg2, arg3 } = args;
+    switch (n) {
       case 43: this.s.stat(this.str(arg0)); return this.statfs(ux(arg1));
       case 44: { const fd = this.fd(arg0); if (fd >= 3) this.s.fdStat(fd); return this.statfs(ux(arg1)); }
       case 45: await this.s.truncate(this.str(arg0), this.nat(arg1, "file length", this.s.k.fs.cap)); return 0n;
@@ -836,6 +873,13 @@ export class Rv64 {
       }
       case 61: return BigInt(this.getdents(this.fd(arg0), ux(arg1), this.nat(arg2, "directory buffer length", MAX_IO)));
       case 62: return BigInt(this.s.seek(this.fd(arg0), hostNumber(arg1, "seek offset"), this.nat(arg2, "seek whence", 2)));
+      default: return this.unsupportedSyscall(n);
+    }
+  }
+
+  private async callFileIo(n: number, args: LinuxSyscallArgs): Promise<bigint> {
+    const { arg0, arg1, arg2, arg3 } = args;
+    switch (n) {
       case 63: {
         const fd = this.fd(arg0), at = ux(arg1), z = this.nat(arg2, "read length", MAX_IO);
         const result = await this.events.read(fd, at, z);
@@ -862,6 +906,13 @@ export class Rv64 {
       case 80: return this.fstat(this.fd(arg0), ux(arg1));
       case 81: case 82: case 83: return 0n;
       case 88: return this.utimens(arg0, arg1, arg2, arg3);
+      default: return this.unsupportedSyscall(n);
+    }
+  }
+
+  private async callScheduling(n: number, args: LinuxSyscallArgs): Promise<bigint> {
+    const { arg0, arg1, arg2, arg3 } = args;
+    switch (n) {
       case 93:
         if (this.thistleThreads && this.thistleActiveHart !== 0) {
           this.thistleThreadExit(this.thistleActiveHart, Number(ux(arg0) & 255n));
@@ -884,6 +935,13 @@ export class Rv64 {
       case 124: await this.s.yield(); return 0n;
       case 129: case 130: case 131: return BigInt(this.s.kill(hostNumber(n === 129 ? arg0 : arg1, "pid"), this.nat(n === 129 ? arg1 : arg2, "signal", 64) as 0 | 1 | 2 | 9 | 13 | 15));
       case 132: case 134: case 135: return 0n;
+      default: return this.unsupportedSyscall(n);
+    }
+  }
+
+  private async callIdentity(n: number, args: LinuxSyscallArgs): Promise<bigint> {
+    const { arg0, arg1, arg2 } = args;
+    switch (n) {
       case 160: return this.uname(ux(arg0));
       case 153: return this.times(ux(arg0));
       case 163: return this.limit(0n, arg0, 0n, arg1);
@@ -912,6 +970,13 @@ export class Rv64 {
       case 177: return BigInt(this.s.egid);
       case 178: return BigInt(fallbackValue(withValue(this.thistleThreads, value => mappedValue(value.tids, this.thistleActiveHart)), () => this.s.pid));
       case 179: return this.sysinfo(ux(arg0));
+      default: return this.unsupportedSyscall(n);
+    }
+  }
+
+  private async callMemoryProcess(n: number, args: LinuxSyscallArgs): Promise<bigint> {
+    const { arg0, arg1, arg2, arg3, arg4, arg5 } = args;
+    switch (n) {
       case 198: return BigInt(this.socket(
         this.nat(arg0, "socket domain", 0x7fffffff),
         this.nat(arg1, "socket type", 0xffffffff),
@@ -935,7 +1000,7 @@ export class Rv64 {
       case 261: return this.limit(arg0, arg1, arg2, arg3);
       case 278: return BigInt(this.random(ux(arg0), this.nat(arg1, "random length", MAX_IO)));
       case 260: return this.wait4(arg0, ux(arg1), arg2, ux(arg3));
-      default: if (!this.miss.has(n)) { this.miss.add(n); this.s.k.log(`rv64: unsupported syscall ${n}`); } return -38n;
+      default: return this.unsupportedSyscall(n);
     }
   }
 
