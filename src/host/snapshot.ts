@@ -34,8 +34,9 @@ const describe = (view: HostInode, process: HostProcess, backing: HostBacking, p
     at: safeSize(meta.at), mt: safeSize(meta.mt), ct: safeSize(meta.ct), data: null, sum: null, size: null, source: null, to: null };
   if (kind === "l") entry.to = dec(arenaBytes(view, process, safeSize(meta.size)));
   if (kind !== "f") return entry;
-  entry.size = safeSize(meta.size);
-  const payload = fallbackValue(backing.snapshot(view, process), () => arenaBytes(view, process, entry.size));
+  const size = safeSize(meta.size);
+  entry.size = size;
+  const payload = fallbackValue(backing.snapshot(view, process), () => arenaBytes(view, process, size));
   if (payload instanceof Uint8Array) {
     entry.data = payload;
     entry.sum = fileSum(payload);
