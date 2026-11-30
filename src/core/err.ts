@@ -62,8 +62,13 @@ export function recover<T>(operation: () => T, failure: (error: Error) => T): T 
   catch (reason) { return failure(reason instanceof Error ? reason : new Error(String(reason))); }
 }
 
-/** Handle both immediate throws and delayed rejections from a host operation. */
-export async function recoverAsync<T>(operation: () => Promise<T>, failure: (error: Error) => T | Promise<T>, foreign: (message: string) => Error = message => new Error(message)): Promise<T> {
-  try { return await operation(); }
-  catch (reason) { return failure(reason instanceof Error ? reason : foreign(typeof reason === "string" ? reason : String(reason))); }
+/** Start immediately; the async return converts a synchronous throw into a rejection. */
+async function startHostOperation<T>(operation: () => Promise<T>): Promise<T> {
+  return operation();
+}
+
+/** Translate both immediate throws and delayed rejections at the same host boundary. */
+export function recoverAsync<T>(operation: () => Promise<T>, failure: (error: Error) => T | Promise<T>, foreign: (message: string) => Error = message => new Error(message)): Promise<T> {
+  return startHostOperation(operation).catch(<Reason>(reason: Reason) =>
+    failure(reason instanceof Error ? reason : foreign(String(reason))));
 }
