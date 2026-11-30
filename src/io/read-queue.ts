@@ -1,4 +1,4 @@
-import { fallbackValue } from "../core/err.js";
+import { shiftOr } from "../core/err.js";
 import { KErr } from "../core/err.js";
 
 /** Host transport queue with cancellation scoped to a single pending read. */
@@ -11,7 +11,7 @@ export class ReadQueue {
 
   async read(signal: AbortSignal | null = null): Promise<Uint8Array> {
     if (signal !== null && signal.aborted) throw new KErr("EINTR", "interrupted");
-    const bytes = fallbackValue(this.bytes.shift(), () => null);
+    const bytes = shiftOr(this.bytes, () => null);
     if (bytes !== null) return bytes;
     if (this.ended) return new Uint8Array();
     return new Promise<Uint8Array>((resolve, reject) => {

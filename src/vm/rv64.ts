@@ -1,9 +1,8 @@
-import { fallbackValue } from "../core/err.js";
 // This module composes kernel, toolchain or integration-test boundaries and intentionally imports their contracts.
 //@cg-expect-warning
 import { errnoNumbers as eno } from "../core/errno.js";
 import { hostNumber, randomFill, readString } from "./mem64.js";
-import { ensure, withValue, requireValue, recoverAsync, probe, bad, KErr, indexedValue, mappedValue } from "../core/err.js";
+import { ensure, withValue, requireValue, recoverAsync, probe, bad, KErr, indexedValue, mappedValue, fallbackValue, mapOr, findOr } from "../core/err.js";
 import type { TerminalState } from "../io/stream.js";
 import type { Errno } from "../core/err.js";
 import type { Sys } from "../core/sys.js";
@@ -500,7 +499,7 @@ export class Rv64 {
     }
     const ra = ux(thistleHartGetX(memory, hart, 1));
     const sp = ux(thistleHartGetX(memory, hart, 2));
-    const imageSegment = (fallbackValue(this.seg.find(segment => pc >= segment.at && pc < segment.end), () => null));
+    const imageSegment = (findOr(this.seg, segment => pc >= segment.at && pc < segment.end, () => null));
     const image = imageSegment
       ? `${imageSegment.name} flags=${imageSegment.flg}`
       : "none";
@@ -513,7 +512,7 @@ export class Rv64 {
       const destination = 8 + (instruction >>> 2 & 7);
       const offset = (instruction << 1 & 0xc0) | (instruction >>> 7 & 0x38);
       const address = ux(thistleHartGetX(memory, hart, source) + BigInt(offset));
-      const region = (fallbackValue(this.seg.find(segment => address >= segment.at && address + 8n <= segment.end), () => null));
+      const region = (findOr(this.seg, segment => address >= segment.at && address + 8n <= segment.end, () => null));
       let anonymous = "unmapped";
       for (let index = 0; index < count; index++) {
         const at = exports.thistleProcessMapAddress(0, hart, index);
@@ -673,7 +672,7 @@ export class Rv64 {
     const state = this.thistleThreads ?? bad("EPROTO", "no Thistle thread runtime");
     const address = ux(at);
     if (address) { this.mem(address, 4, true); state.clearTid.set(this.thistleActiveHart, address); }
-    return BigInt(fallbackValue(state.tids.get(this.thistleActiveHart), () => this.s.pid));
+    return BigInt(mapOr(state.tids, this.thistleActiveHart, () => this.s.pid));
   }
 
   private thistleThreadExit(hart: number, code: number): void {
@@ -1014,7 +1013,7 @@ export class Rv64 {
 
   private async wait4(pid0: bigint, st: bigint, fl0: bigint, ru: bigint): Promise<bigint> {
     const pid = hostNumber(pid0, "wait pid"), fl = this.nat(fl0, "wait flags", 0x7fffffff);
-    const p = fallbackValue(pid > 0 ? mappedValue(this.s.k.procs, pid) : fallbackValue([...this.s.p.kids].map(n => mappedValue(this.s.k.procs, n)).find(q => q !== null), () => null), () => bad("ECHILD", String(pid)));
+    const p = fallbackValue(pid > 0 ? mappedValue(this.s.k.procs, pid) : findOr([...this.s.p.kids].map(n => mappedValue(this.s.k.procs, n)), q => q !== null, () => null), () => bad("ECHILD", String(pid)));
     if (p.ppid !== this.s.pid) bad("ECHILD", String(pid));
     if ((fl & 1) && !p.completed) return 0n;
     const code = await p.done, sig = p.sig;
@@ -1677,7 +1676,7 @@ default: { q = [MASK, MASK]; }
     if (at < 0n) return at;
     let populated = false;
     try {
-      const range = fallbackValue(mappedRanges(this.s.p.native).find(mapping => mapping.at === at), () => bad("EPROTO", "missing canonical file mapping"));
+      const range = findOr(mappedRanges(this.s.p.native), mapping => mapping.at === at, () => bad("EPROTO", "missing canonical file mapping"));
       this.populateMapping(range);
       populated = true;
       return at;
@@ -1692,7 +1691,7 @@ default: { q = [MASK, MASK]; }
     this.flushShared(old, this.nat(oldSize, "remapped range", Number.MAX_SAFE_INTEGER));
     const result = thistleRemapHostFile(requireValue(this.nativeMemory, "canonical memory"), this.thistleActiveHart);
     if (result < 0n || newSize <= oldSize) return result;
-    const range = fallbackValue(mappedRanges(this.s.p.native).find(mapping => mapping.at === ux(result)), () => bad("EPROTO", "missing resized mapping"));
+    const range = findOr(mappedRanges(this.s.p.native), mapping => mapping.at === ux(result), () => bad("EPROTO", "missing resized mapping"));
     const start = ux(result) + oldSize;
     this.m.populate(start, HostBacking.forMapping(this.s.p.native).readMapping(this.s.p.native, range.index, start, this.nat(newSize - oldSize, "mapping growth", Number.MAX_SAFE_INTEGER)));
     return result;
