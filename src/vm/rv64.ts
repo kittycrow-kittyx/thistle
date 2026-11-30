@@ -784,6 +784,7 @@ export class Rv64 {
     return -38n;
   }
 
+  /** Descriptor and path operations translate Linux arguments before touching guest state. Rename flags are validated before the destination probe. */
   private async callPathControl(n: number, args: LinuxSyscallArgs): Promise<bigint> {
     const { arg0, arg1, arg2, arg3, arg4 } = args;
     switch (n) {
@@ -842,6 +843,7 @@ export class Rv64 {
     }
   }
 
+  /** Descriptor operations preserve the open-file capability, while path operations resolve through the calling process. Closing a descriptor also removes its socket and event registrations. */
   private async callFileMetadata(n: number, args: LinuxSyscallArgs): Promise<bigint> {
     const { arg0, arg1, arg2, arg3 } = args;
     switch (n) {
@@ -877,6 +879,7 @@ export class Rv64 {
     }
   }
 
+  /** Event devices get the first opportunity to service reads and writes; ordinary file I/O validates guest memory before copying data. Preserve the Linux byte-count result. */
   private async callFileIo(n: number, args: LinuxSyscallArgs): Promise<bigint> {
     const { arg0, arg1, arg2, arg3 } = args;
     switch (n) {
@@ -910,6 +913,7 @@ export class Rv64 {
     }
   }
 
+  /** Thread-aware syscalls distinguish the originating hart from the process leader. The host scheduler and timers may suspend execution without losing the captured operands. */
   private async callScheduling(n: number, args: LinuxSyscallArgs): Promise<bigint> {
     const { arg0, arg1, arg2, arg3 } = args;
     switch (n) {
@@ -939,6 +943,7 @@ export class Rv64 {
     }
   }
 
+  /** Credential setters delegate permission checks to the canonical process. Getters read the live identity and thread IDs rather than a second guest-side credential table. */
   private async callIdentity(n: number, args: LinuxSyscallArgs): Promise<bigint> {
     const { arg0, arg1, arg2 } = args;
     switch (n) {
@@ -974,6 +979,7 @@ export class Rv64 {
     }
   }
 
+  /** Memory changes and process replacement retain canonical mapping and execution authority; thread clone and vfork use their distinct lifetime rules. */
   private async callMemoryProcess(n: number, args: LinuxSyscallArgs): Promise<bigint> {
     const { arg0, arg1, arg2, arg3, arg4, arg5 } = args;
     switch (n) {
