@@ -609,6 +609,10 @@ export class Rv64 {
     this.thistleTrack(session, hart, this.thistleWriteHost(session, hart));
   }
 
+  private async writeGuestBytes(descriptor: number, address: bigint, length: number): Promise<bigint> {
+    return BigInt(await this.write(descriptor, this.m.read(address, length)));
+  }
+
   private async thistleWriteHost(session: ThistleThreadRuntime, hart: number): Promise<void> {
     const { exports } = session.core;
     const operation = exports.thistleHostOperation(0, hart);
@@ -616,7 +620,7 @@ export class Rv64 {
     const descriptor = exports.thistleHostDescriptor(0, hart);
     const address = exports.thistleHostAddress(0, hart);
     const length = exports.thistleHostLength(0, hart);
-    const value = await recoverAsync(async () => BigInt(await this.write(descriptor, this.m.read(address, length))), this.syscallFailure);
+    const value = await recoverAsync(() => this.writeGuestBytes(descriptor, address, length), this.syscallFailure);
     if (!this.executionActive) return;
     if (exports.thistleResumeHost(0, hart, value) !== 0) {
       bad("EPROTO", `Thistle hart ${hart} host resume failed`);
@@ -1048,33 +1052,35 @@ export class Rv64 {
     return bad("EFBIG", "RV64 argument vector");
   }
 
+  private async prepareOpen(path: string, fl: number, ac: number): Promise<number | null> {
+    const st = this.s.stat(path);
+
+    /*
+     * Linux permits a directory to be opened read-only without requiring
+     * O_DIRECTORY. Native software commonly does this to obtain a stable
+     * directory descriptor for openat(), fstat() and getdents().
+     */
+    if (st.kind === "dir") {
+      ensure(!(ac !== 0 || fl & (O_CREAT | O_TRUNC)), () => bad("EISDIR", path));
+
+      const n = this.s.openDir(path);
+      requireValue(this.s.p.fds.get(n) ?? null, "src/vm/rv64.ts:1639").clo = !!(fl & O_CLOEXEC);
+      return n;
+    }
+
+    if (fl & O_DIRECTORY) bad("ENOTDIR", path);
+    if (fl & O_CREAT && fl & O_EXCL) bad("EEXIST", path);
+    await this.s.materialise(path);
+    return null;
+  }
+
   private async openat(fd0: bigint, p: string, fl: number, mode: number): Promise<number> {
     const path = this.path(fd0, p);
     const ac = fl & 3;
     if (ac === 3) bad("EINVAL", "invalid open access mode");
 
     let made = false;
-    const directory = await recoverAsync(async (): Promise<number | null> => {
-      const st = this.s.stat(path);
-
-      /*
-       * Linux permits a directory to be opened read-only without requiring
-       * O_DIRECTORY. Native software commonly does this to obtain a stable
-       * directory descriptor for openat(), fstat() and getdents().
-       */
-      if (st.kind === "dir") {
-        ensure(!(ac !== 0 || fl & (O_CREAT | O_TRUNC)), () => bad("EISDIR", path));
-
-        const n = this.s.openDir(path);
-        requireValue(this.s.p.fds.get(n) ?? null, "src/vm/rv64.ts:1639").clo = !!(fl & O_CLOEXEC);
-        return n;
-      }
-
-      if (fl & O_DIRECTORY) bad("ENOTDIR", path);
-      if (fl & O_CREAT && fl & O_EXCL) bad("EEXIST", path);
-      await this.s.materialise(path);
-      return null;
-    }, e => {
+    const directory = await recoverAsync(() => this.prepareOpen(path, fl, ac), e => {
       if (!(e instanceof KErr) || e.code !== "ENOENT" || !(fl & O_CREAT)) {
         throw e;
       }

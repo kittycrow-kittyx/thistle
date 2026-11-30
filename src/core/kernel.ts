@@ -272,25 +272,27 @@ export class Kern {
     return code;
   }
 
+  private async runImages(p: Proc, path: string, bin: Uint8Array, argv: string[]): Promise<number> {
+    for (;;) {
+      const outcome = await recoverAsync<number | ExecReplace>(
+        () => executeImage(this, p, path, bin, argv),
+        error => { if (error instanceof ExecReplace) return error; throw error; },
+      );
+      if (typeof outcome === "number") return outcome;
+      replaceProcessImage(p, outcome);
+      path = outcome.path;
+      bin = outcome.image;
+      argv = outcome.args;
+      this.log(`proc: pid=${p.pid} exec=${path}`);
+    }
+  }
+
   private async run(p: Proc, path: string, bin: Uint8Array, argv: string[]): Promise<void> {
     // ExecReplace keeps the PID while replacing image, descriptors and credentials; termination releases retained references once.
     p.state = "run";
     let code = 126;
     try {
-      code = await recoverAsync(async () => {
-        for (;;) {
-          const outcome = await recoverAsync<number | ExecReplace>(
-            () => executeImage(this, p, path, bin, argv),
-            error => { if (error instanceof ExecReplace) return error; throw error; },
-          );
-          if (typeof outcome === "number") return outcome;
-          replaceProcessImage(p, outcome);
-          path = outcome.path;
-          bin = outcome.image;
-          argv = outcome.args;
-          this.log(`proc: pid=${p.pid} exec=${path}`);
-        }
-      }, error => this.processFailure(p, error));
+      code = await recoverAsync(() => this.runImages(p, path, bin, argv), error => this.processFailure(p, error));
     } finally {
       if (p.allHeld) {
         for (const f of p.fds.attachments()) f.release();

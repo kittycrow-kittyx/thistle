@@ -82,35 +82,37 @@ export class Net {
     if (parent !== null && parent.aborted) stop();
     if (parent !== null) parent.addEventListener("abort", stop, { once: true });
     const id = setTimeout(() => ac.abort(new KErr("ETIMEDOUT", r.url)), timeout);
-    let url = this.url(r.url);
-    let verb = method;
-    let body = r.body ?? null;
-    const hops: string[] = [];
     try {
-      return await recoverAsync(async () => {
-      for (let n = 0;; n++) {
-        this.calls++;
-        this.tx += body === null ? 0 : body.length;
-        this.log(`net: ${verb} ${url}`);
-        const q: DReq = { url, method: verb, hdr: { "user-agent": "Thistle/2.2.0", ...(r.hdr ?? {}) }, max, body };
-        const x = await this.dev.req(q, ac.signal);
-        this.rx += x.body.length;
-        const location = x.hdr.location ?? null;
-        if (!moved.has(x.status) || !location) return { ...x, hops };
-        if (n >= redirs) bad("ELOOP", `too many redirects: ${r.url}`);
-        hops.push(url);
-        url = this.url(new URL(location, url).href);
-        if (x.status === 303 || ((x.status === 301 || x.status === 302) && verb === "POST")) { verb = "GET"; body = null; }
-      }
-      }, e => {
-      this.fails++;
-      if (ac.signal.aborted && parent !== null && parent.aborted) throw new KErr("EINTR", "network request interrupted");
-      if (ac.signal.aborted) throw new KErr("ETIMEDOUT", r.url);
-      throw e;
+      return await recoverAsync(() => this.follow(r, method, max, redirs, ac.signal), e => {
+        this.fails++;
+        if (ac.signal.aborted && parent !== null && parent.aborted) throw new KErr("EINTR", "network request interrupted");
+        if (ac.signal.aborted) throw new KErr("ETIMEDOUT", r.url);
+        throw e;
       }, message => new KErr("EIO", message));
     } finally {
       clearTimeout(id);
       if (parent !== null) parent.removeEventListener("abort", stop);
+    }
+  }
+
+  private async follow(r: NReq, method: string, max: number, redirs: number, signal: AbortSignal): Promise<NRes> {
+    let url = this.url(r.url);
+    let verb = method;
+    let body = r.body ?? null;
+    const hops: string[] = [];
+    for (let n = 0;; n++) {
+      this.calls++;
+      this.tx += body === null ? 0 : body.length;
+      this.log(`net: ${verb} ${url}`);
+      const q: DReq = { url, method: verb, hdr: { "user-agent": "Thistle/2.2.0", ...(r.hdr ?? {}) }, max, body };
+      const x = await this.dev.req(q, signal);
+      this.rx += x.body.length;
+      const location = x.hdr.location ?? null;
+      if (!moved.has(x.status) || !location) return { ...x, hops };
+      if (n >= redirs) bad("ELOOP", `too many redirects: ${r.url}`);
+      hops.push(url);
+      url = this.url(new URL(location, url).href);
+      if (x.status === 303 || ((x.status === 301 || x.status === 302) && verb === "POST")) { verb = "GET"; body = null; }
     }
   }
 
