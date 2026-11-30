@@ -1,4 +1,3 @@
-import { indexOr } from "../core/err.js";
 import { thistleProcessFinish, thistleProcessSetHostState, thistleProcessQueueSignal, thistleProcessSignalMask } from "../native/process-host.js";
 import { bad, indexedValue } from "../core/err.js";
 import type { ProcCred } from "../fs/vfs.js";
@@ -31,9 +30,16 @@ const phaseCodes: Readonly<Record<HostProcessState, number>> = {
   ready: THISTLE_PROCESS_RUNNABLE, run: THISTLE_PROCESS_RUNNING, sleep: THISTLE_PROCESS_WAITING,
   stop: THISTLE_PROCESS_STOPPED, zombie: THISTLE_PROCESS_ZOMBIE,
 };
-const phaseNames: Readonly<Record<number, HostProcessState>> = {
-  [THISTLE_PROCESS_RUNNABLE]: "ready", [THISTLE_PROCESS_RUNNING]: "run",
-  [THISTLE_PROCESS_WAITING]: "sleep", [THISTLE_PROCESS_STOPPED]: "stop", [THISTLE_PROCESS_ZOMBIE]: "zombie",
+/** Decode the native process-state ABI and reject unrecognised values. */
+const phaseName = (state: number): HostProcessState => {
+  switch (state) {
+    case THISTLE_PROCESS_RUNNABLE: return "ready";
+    case THISTLE_PROCESS_RUNNING: return "run";
+    case THISTLE_PROCESS_WAITING: return "sleep";
+    case THISTLE_PROCESS_STOPPED: return "stop";
+    case THISTLE_PROCESS_ZOMBIE: return "zombie";
+    default: return bad("EPROTO", "invalid canonical process phase");
+  }
 };
 
 export type HostIdentityField = "ruid" | "euid" | "suid" | "rgid" | "egid" | "sgid" | "fsuid" | "fsgid" | "umask";
@@ -128,7 +134,7 @@ export class HostProcess {
   get phase(): HostProcessPhase {
     return this.withRecord(record => {
       const state = loadU32(this.memory, record + P_STATE);
-      return { state: indexOr(phaseNames, state, () => bad("EPROTO", "invalid canonical process phase")),
+      return { state: phaseName(state),
         code: state === THISTLE_PROCESS_ZOMBIE ? loadI32(this.memory, record + P_EXIT_CODE) & 0xff : null };
     });
   }
