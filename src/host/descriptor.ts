@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { bad } from "../core/err.js";
 import { HostBacking } from "./backing.js";
 import { readDevice, writeDevice } from "./devices.js";
@@ -56,7 +57,7 @@ export class HostDescriptor {
   }
 
   static attach(process: HostProcess, number: number): HostDescriptor {
-    return HostDescriptor.find(process, number) ?? bad("EBADF", "descriptor is closed");
+    return fallbackValue(HostDescriptor.find(process, number), () => bad("EBADF", "descriptor is closed"));
   }
 
   static active(process: HostProcess): HostDescriptor[] {
@@ -192,7 +193,7 @@ export class HostDescriptor {
   writeWhole(bytes: Uint8Array): number {
     const device = writeDevice(this, bytes);
     if (device !== null) return device;
-    const backing = HostBacking.forWritableDescriptor(this) ?? bad("EXDEV", "whole write needs a mounted host carrier");
+    const backing = fallbackValue(HostBacking.forWritableDescriptor(this), () => bad("EXDEV", "whole write needs a mounted host carrier"));
     return backing.writeDescriptor(this, bytes, true);
   }
 
@@ -210,7 +211,7 @@ export class HostDescriptor {
   /** Resize a hosted file using its retained write authority. */
   async resizeFile(size: number): Promise<void> {
     if (!Number.isSafeInteger(size) || size < 0) bad("EINVAL", "invalid file size");
-    const backing = HostBacking.forWritableDescriptor(this) ?? bad("EBADF", "resize requires an open hosted file");
+    const backing = fallbackValue(HostBacking.forWritableDescriptor(this), () => bad("EBADF", "resize requires an open hosted file"));
     if (size !== 0) await this.materialiseFile();
     backing.resizeDescriptor(this, size);
   }

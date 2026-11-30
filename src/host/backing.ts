@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { withVfsLock, withImage, checkNative } from "./native-access.js";
 import { bad } from "../core/err.js";
 import { SourceLoad } from "./bytes.js";
@@ -392,7 +393,7 @@ export class HostBacking {
         if (offset >= BigInt(previous.length) || write.bytes.length === 0) continue;
         const start = Number(offset), amount = Math.min(write.bytes.length, previous.length - start);
         const part = write.bytes.subarray(0, amount), current = replacement ?? previous;
-        if (part.every((byte, i) => byte === (current[start + i] ?? -1))) continue;
+        if (part.every((byte, i) => byte === (fallbackValue(current[start + i], () => -1)))) continue;
         replacement = replacement ?? previous.slice();
         replacement.set(part, start);
       }

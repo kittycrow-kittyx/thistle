@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { recover, probe, bad, KErr } from "../core/err.js";
 import { dec, enc } from "../io/stream.js";
 import { HostInode } from "../host/inode.js";
@@ -125,7 +126,7 @@ export class Vfs {
     this.volume.checkProcess(process);
     const flags = OPEN_WRITE | OPEN_CREATE | (exclusive ? OPEN_EXCLUSIVE : 0);
     const descriptor = HostDescriptor.openPath(process, path, flags, mode);
-    const inode = descriptor.inodeView() ?? bad("EIO", "file creation has no inode");
+    const inode = fallbackValue(descriptor.inodeView(), () => bad("EIO", "file creation has no inode"));
     let complete = false;
     try {
       const originalMode = inode.metadata().mode;

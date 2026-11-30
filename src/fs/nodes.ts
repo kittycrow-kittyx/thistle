@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { bad } from "../core/err.js";
 import { HostInode, inodeKind } from "../host/inode.js";
 import type { HostProcess } from "../host/process.js";
@@ -54,7 +55,7 @@ export class Reg extends VNode {
   get size(): number { return safe(this.view.metadata().size); }
 
   private payload(): Uint8Array | RegSource {
-    return this.backing.snapshot(this.view, this.process) ?? arenaBytes(this.view, this.process);
+    return fallbackValue(this.backing.snapshot(this.view, this.process), () => arenaBytes(this.view, this.process));
   }
 
   get data(): Uint8Array {

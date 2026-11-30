@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { bad, mappedValue } from "../core/err.js";
 import type { TreeEnt } from "../fs/tree.js";
 import { dec } from "../io/stream.js";
@@ -34,7 +35,7 @@ const describe = (view: HostInode, process: HostProcess, backing: HostBacking, p
   if (kind === "l") entry.to = dec(arenaBytes(view, process, safeSize(meta.size)));
   if (kind !== "f") return entry;
   entry.size = safeSize(meta.size);
-  const payload = backing.snapshot(view, process) ?? arenaBytes(view, process, entry.size);
+  const payload = fallbackValue(backing.snapshot(view, process), () => arenaBytes(view, process, entry.size));
   if (payload instanceof Uint8Array) {
     entry.data = payload;
     entry.sum = fileSum(payload);

@@ -1,3 +1,4 @@
+import { fallbackValue } from "../core/err.js";
 import { thistleProcessFinish, thistleProcessSetHostState, thistleProcessQueueSignal, thistleProcessSignalMask } from "../native/process-host.js";
 import { bad, indexedValue } from "../core/err.js";
 import type { ProcCred } from "../fs/vfs.js";
@@ -127,7 +128,7 @@ export class HostProcess {
   get phase(): HostProcessPhase {
     return this.withRecord(record => {
       const state = loadU32(this.memory, record + P_STATE);
-      return { state: phaseNames[state] ?? bad("EPROTO", "invalid canonical process phase"),
+      return { state: fallbackValue(phaseNames[state], () => bad("EPROTO", "invalid canonical process phase")),
         code: state === THISTLE_PROCESS_ZOMBIE ? loadI32(this.memory, record + P_EXIT_CODE) & 0xff : null };
     });
   }
