@@ -802,7 +802,7 @@ export class Rv64 {
         const to = this.path(arg2, this.str(arg3));
 
         if (flags & 1) {
-          const exists = probe(() => this.s.stat(to, false), ["ENOENT"]) !== null;
+          const exists = probe(this.s.k.operations, () => this.s.stat(to, false), ["ENOENT"]) !== null;
           ensure(!(exists), () => bad("EEXIST", to));
         }
 

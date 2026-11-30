@@ -1,3 +1,4 @@
+import type { Operations } from "../../thistle-asm/outcome.js";
 import { fallbackValue } from "./err.js";
 import type { App } from "../apps/base.js";
 import type { Kern } from "./kernel.js";
@@ -13,18 +14,18 @@ function isWasm(bin: Uint8Array): boolean {
   return bin.length >= 4 && new DataView(bin.buffer, bin.byteOffset, bin.byteLength).getUint32(0) === 0x0061736d;
 }
 
-function decodeExecutable(path: string, bin: Uint8Array): Exe {
-  return recover(() => {
+function decodeExecutable(operations: Operations, path: string, bin: Uint8Array): Exe {
+  return recover(operations, () => {
     const image = codec.unpack(bin);
     return image instanceof Exe ? image : bad("ENOEXEC", `${path}: not an executable`);
   }, error => bad("ENOEXEC", `${path}: ${error.message}`));
 }
 
-export function validateExecutable(apps: ReadonlyMap<string, App>, path: string, bin: Uint8Array): void {
+export function validateExecutable(operations: Operations, apps: ReadonlyMap<string, App>, path: string, bin: Uint8Array): void {
   // The guest image must have a supported format and an available interpreter before exec changes credentials.
   if (isWasm(bin)) return;
 
-  if (isExe(bin)) { decodeExecutable(path, bin); return; }
+  if (isExe(bin)) { decodeExecutable(operations, path, bin); return; }
 
   const source = new TextDecoder().decode(bin);
   const app = /^#!thistle:([^\n]+)\n/.exec(source);
@@ -59,7 +60,7 @@ export function executeImage(kernel: Kern, p: Proc, path: string, bin: Uint8Arra
 }
 
 function executeNative(sys: Sys, path: string, bin: Uint8Array, argv: string[]): Promise<number> {
-  const x = decodeExecutable(path, bin);
+  const x = decodeExecutable(sys.k.operations, path, bin);
   if (x.machine === "thistle64" && x.isa === "rv64gc") return new Rv64(sys).run(x, [path, ...argv], bin);
   return x.machine === "thistle64" ? new Vm64(sys).run(x, [path, ...argv]) : new Vm(sys).run(x, [path, ...argv]);
 }

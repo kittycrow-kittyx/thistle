@@ -19,7 +19,7 @@ export class VmFiles {
 
   open(p: string, fl: number, mode: number): number {
     if ((fl & 3) === 3) bad("EINVAL", "invalid open access mode");
-    const stat = probe(() => this.s.stat(p), (fl & O_CREAT) ? ["ENOENT"] : []);
+    const stat = probe(this.s.k.operations, () => this.s.stat(p), (fl & O_CREAT) ? ["ENOENT"] : []);
     const made = stat === null;
     if (made) this.s.mkfile(p, new Uint8Array(), mode || 0o666);
     if (!made && fl & O_CREAT && fl & O_EXCL) bad("EEXIST", p);

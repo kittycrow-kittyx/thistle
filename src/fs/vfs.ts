@@ -1,3 +1,4 @@
+import type { Operations } from "../../thistle-asm/outcome.js";
 import { fallbackValue } from "../core/err.js";
 import { recover, probe, bad, KErr } from "../core/err.js";
 import { dec, enc } from "../io/stream.js";
@@ -60,7 +61,7 @@ const OPEN_WRITE = 1, OPEN_CREATE = 0x40, OPEN_EXCLUSIVE = 0x80;
 export class Vfs {
   private readonly volume: RootVolume;
 
-  constructor(readonly authority: HostProcess, readonly cap: number) {
+  constructor(readonly authority: HostProcess, readonly cap: number, private readonly operations: Operations) {
     this.volume = new RootVolume(authority, cap);
   }
 
@@ -108,7 +109,7 @@ export class Vfs {
 
   /** Replace/append through a canonical open, including write-only files. */
   writeb(path: string, bytes: Uint8Array, process: HostProcess, add = false, mode = 0o666): void {
-    const existing = probe(() => this.at(path, process).node, ["ENOENT"]);
+    const existing = probe(this.operations, () => this.at(path, process).node, ["ENOENT"]);
     if (existing === null) { this.createFile(path, bytes, process, mode, false); return; }
     if (existing instanceof Dir) bad("EISDIR", path);
     const descriptor = HostDescriptor.open(process, existing.view, add ? 6 : 2);
@@ -217,7 +218,7 @@ export class Vfs {
     const root = absolute.slice(0, Math.max(1, absolute.search(/[*?]|\[[^\]]+\]/)));
     const base = root.slice(0, root.lastIndexOf("/")) || "/", rx = wrx(absolute);
     const prefix = cwd === "/" ? "/" : cwd + "/";
-    return recover(() => this.paths(base, process).filter(path => rx.test(path)).map(path => pattern.startsWith("/") || !path.startsWith(prefix) ? path : path.slice(prefix.length)), error => {
+    return recover(this.operations, () => this.paths(base, process).filter(path => rx.test(path)).map(path => pattern.startsWith("/") || !path.startsWith(prefix) ? path : path.slice(prefix.length)), error => {
       if (error instanceof KErr) return [];
       throw error;
     });

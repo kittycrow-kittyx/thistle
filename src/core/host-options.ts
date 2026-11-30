@@ -1,3 +1,4 @@
+import type { Operations } from "../../thistle-asm/outcome.js";
 import type { Lim } from "./cap.js";
 import { rootCred } from "./config.js";
 import type { AccountConfig } from "./config.js";
@@ -13,6 +14,7 @@ export interface KernelOptions {
   config: SystemConfig;
   setId: boolean;
   wasiGuest: WasmGuestRunner;
+  operations: Operations;
 }
 
 export type HostAccount = AccountConfig | SessionCred;

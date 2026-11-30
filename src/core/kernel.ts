@@ -99,15 +99,16 @@ export class Kern {
   readonly config: KernelOptions["config"];
   readonly setId: boolean;
   readonly wasiGuest: KernelOptions["wasiGuest"];
+  readonly operations: KernelOptions["operations"];
 
   constructor(options: KernelOptions) {
-    const { net, lim, config, setId, wasiGuest } = options;
-    this.net = net; this.lim = lim; this.config = config; this.setId = setId; this.wasiGuest = wasiGuest;
+    const { net, lim, config, setId, wasiGuest, operations } = options;
+    this.net = net; this.lim = lim; this.config = config; this.setId = setId; this.wasiGuest = wasiGuest; this.operations = operations;
     this.name = config.kernel.name;
     this.release = config.kernel.version;
     this.host = config.hostName;
     net.log = s => this.log(s);
-    this.fs = new Vfs(this.init().native, lim.fs);
+    this.fs = new Vfs(this.init().native, lim.fs, operations);
   }
 
   setHalt(fn: () => void): void { this.haltFn = fn; }
@@ -137,7 +138,7 @@ export class Kern {
     env.set("HOME", home);
     env.set("USER", name);
     const p = new Proc({ pgid: pid, cmd: "thsh", argv: ["thsh"], cwd: "/", env, io }, this.canonical.create(pid, 1, cred));
-    probe(() => { p.cwd = home; }, ["ENOENT"]);
+    probe(this.operations, () => { p.cwd = home; }, ["ENOENT"]);
     env.set("PWD", p.cwd);
     holdStandardIo(io);
     p.state = "run";
@@ -159,7 +160,7 @@ export class Kern {
   install(a: App): void {
     this.reg(a);
     const p = `/bin/${a.name}`;
-    probe(() => this.fs.mkfile(p, `#!thistle:${a.name}\n`, this.init().native, 0o755), ["EEXIST"]);
+    probe(this.operations, () => this.fs.mkfile(p, `#!thistle:${a.name}\n`, this.init().native, 0o755), ["EEXIST"]);
   }
 
   which(name: string, p: Proc): string {
@@ -170,7 +171,7 @@ export class Kern {
     }
     for (const d of (mappedValue(p.env, "PATH", "/bin")).split(":")) {
       const q = `${d.replace(/\/$/, "")}/${name}`;
-      const match = probe(() => {
+      const match = probe(this.operations, () => {
         const hit = this.fs.at(q, p.native);
         this.fs.need(hit.node, p.native, 1);
         return hit.node instanceof Reg ? hit.path : null;
@@ -247,7 +248,7 @@ export class Kern {
 
     const image = (await node.materialise()).slice();
 
-    validateExecutable(this.apps, handle.path, image);
+    validateExecutable(this.operations, this.apps, handle.path, image);
 
     const fullArgv = argv.length
       ? [...argv]

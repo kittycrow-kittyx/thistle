@@ -1,3 +1,7 @@
+import { recover } from "../../thistle-asm/outcome.js";
+import type { Operations } from "../../thistle-asm/outcome.js";
+export { recover };
+
 export type Errno =
   | "EACCES" | "EAGAIN" | "EBADF" | "EBUSY" | "ECHILD" | "EEXIST"
   | "EXDEV" | "EFAULT" | "EFBIG" | "EINTR" | "EINVAL" | "EIO" | "EISDIR" | "ELOOP" | "EMFILE"
@@ -58,17 +62,11 @@ export function ensure<T>(condition: T, failure: () => never): asserts condition
 }
 
 /** Probe an operation that permits specific guest errno results. Unexpected failures propagate. */
-export function probe<T>(operation: () => T, allowed: readonly Errno[]): T | null {
-  return recover(operation, error => {
+export function probe<T>(operations: Operations, operation: () => T, allowed: readonly Errno[]): T | null {
+  return recover(operations, operation, error => {
     if (error instanceof KErr && allowed.includes(error.code)) return null;
     throw error;
   });
-}
-
-/** Normalise exceptions at synchronous host boundaries, preserving kernel error identities. */
-export function recover<T>(operation: () => T, failure: (error: Error) => T): T {
-  try { return operation(); }
-  catch (reason) { return failure(reason instanceof Error ? reason : new Error(typeof reason === "string" ? reason : "non-Error host failure", { cause: reason })); }
 }
 
 /** Start immediately; the async return converts a synchronous throw into a rejection. */
