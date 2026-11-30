@@ -180,3 +180,5 @@ bun run test
 - [test/host-mount.test](modules/test/host-mount.test.md)
 
 - [test/native-vfs-mount.test](modules/test/native-vfs-mount.test.md)
+
+- [test/guest-scalar.test](modules/test/guest-scalar.test.md)
