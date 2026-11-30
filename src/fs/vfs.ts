@@ -1,4 +1,4 @@
-import type { Operations } from "../../thistle-asm/outcome.js";
+import type { Operations } from "../core/err.js";
 import { fallbackValue } from "../core/err.js";
 import { recover, probe, bad, KErr } from "../core/err.js";
 import { dec, enc } from "../io/stream.js";

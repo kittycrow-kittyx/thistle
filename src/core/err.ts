@@ -1,6 +1,9 @@
 import { recover } from "../../thistle-asm/outcome.js";
 import type { Operations } from "../../thistle-asm/outcome.js";
+import { indexOr, mapOr } from "../../thistle-asm/checked.js";
 export { recover };
+export type { Operations };
+export { fallbackValue, indexOr, mapOr, recordOr, findOr, popOr, lastOr, codePointOr, shiftOr } from "../../thistle-asm/checked.js";
 
 export type Errno =
   | "EACCES" | "EAGAIN" | "EBADF" | "EBUSY" | "ECHILD" | "EEXIST"
@@ -25,11 +28,6 @@ export const msg = (e: Error | string): string => {
   return e instanceof Error ? e.message : String(e);
 };
 
-/** Evaluate a fallback only for null or undefined, without re-reading the source. */
-export function fallbackValue<T, F>(value: T, fallback: () => F): NonNullable<T> | F {
-  return value == null ? fallback() : value;
-}
-
 /** Read a required indexed value without hiding an invalid index or missing entry. */
 export function requireValue<T>(value: T | null, expression: string): T {
   if (value === null) throw new KErr("EFAULT", `missing value: ${expression}`);
@@ -40,14 +38,14 @@ export function requireValue<T>(value: T | null, expression: string): T {
 export function indexedValue<T>(values: ArrayLike<T>, index: number): T | null;
 export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F): T | F;
 export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F | null = null): T | F | null {
-  return fallbackValue(values[index], () => fallback);
+  return indexOr(values, index, () => fallback);
 }
 
 /** Read an optional map entry with an explicit missing-value result. */
 export function mappedValue<K, V>(values: ReadonlyMap<K, V>, key: K): V | null;
 export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F): V | F;
 export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F | null = null): V | F | null {
-  return fallbackValue(values.get(key), () => fallback);
+  return mapOr(values, key, () => fallback);
 }
 
 /** Apply an operation only when its input is present. */

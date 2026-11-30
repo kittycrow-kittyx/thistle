@@ -1,9 +1,8 @@
-import type { Operations } from "../../thistle-asm/outcome.js";
-import { fallbackValue } from "./err.js";
+import type { Operations } from "./err.js";
 import type { App } from "../apps/base.js";
 import type { Kern } from "./kernel.js";
 import type { Proc } from "./proc.js";
-import { recover, bad, KErr, requireValue, indexedValue } from "./err.js";
+import { recover, bad, KErr, requireValue, indexedValue, mapOr } from "./err.js";
 import { Sys } from "./sys.js";
 import { Exe, codec, isExe } from "../../thistle-asm/fmt.js";
 import { Vm } from "../vm/vm.js";
@@ -49,11 +48,11 @@ export function executeImage(kernel: Kern, p: Proc, path: string, bin: Uint8Arra
   const src = new TextDecoder().decode(bin);
   const m = /^#!thistle:([^\n]+)\n/.exec(src);
   if (m) {
-    const app = fallbackValue(kernel.apps.get(requireValue(indexedValue(m, 1), "m[1]")), () => bad("ENOEXEC", `${path}: missing app ${indexedValue(m, 1, "")}`));
+    const app = mapOr(kernel.apps, requireValue(indexedValue(m, 1), "m[1]"), () => bad("ENOEXEC", `${path}: missing app ${indexedValue(m, 1, "")}`));
     return argv.includes("--help") ? app.help(sys) : app.run(sys, argv);
   }
   if (src.startsWith("#!/bin/thsh\n") || src.startsWith("#!/bin/sh\n")) {
-    const app = fallbackValue(kernel.apps.get("thsh"), () => bad("ENOEXEC", "shell is not installed"));
+    const app = mapOr(kernel.apps, "thsh", () => bad("ENOEXEC", "shell is not installed"));
     return app.run(sys, [path, ...argv]);
   }
   return bad("ENOEXEC", `${path}: unknown executable format`);

@@ -1,4 +1,4 @@
-import { fallbackValue } from "./err.js";
+import { fallbackValue, indexOr, mapOr } from "./err.js";
 import { HostContext } from "../host/context.js";
 import { App } from "../apps/base.js";
 import { recoverAsync, probe, bad, KErr, msg, requireValue, mappedValue } from "./err.js";
@@ -270,7 +270,7 @@ export class Kern {
     if (error instanceof KErr && error.code === "EPIPE") return 141;
     const code = error instanceof KErr ? error.code === "EINTR" ? 130 : error.code === "ENOEXEC" || error.code === "EACCES" ? 126 : error.code === "ENOENT" ? 127 : 1 : 1;
     const output = p.output(2);
-    if (output !== null) await output.wr(enc(`${fallbackValue(p.argv[0], () => p.cmd)}: ${msg(error)}\n`));
+    if (output !== null) await output.wr(enc(`${indexOr(p.argv, 0, () => p.cmd)}: ${msg(error)}\n`));
     return code;
   }
 
@@ -307,7 +307,7 @@ export class Kern {
   }
 
   async wait(pid: number, par: Proc): Promise<number> {
-    const p = fallbackValue(this.procs.get(pid), () => bad("ESRCH", String(pid)));
+    const p = mapOr(this.procs, pid, () => bad("ESRCH", String(pid)));
     if (p.ppid !== par.pid && par.native.id("euid") !== 0) bad("ECHILD", String(pid));
     const n = await p.done;
     this.reap(pid, par);

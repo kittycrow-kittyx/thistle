@@ -57,7 +57,9 @@ export class HostDescriptor {
   }
 
   static attach(process: HostProcess, number: number): HostDescriptor {
-    return fallbackValue(HostDescriptor.find(process, number), () => bad("EBADF", "descriptor is closed"));
+    const descriptor = HostDescriptor.find(process, number);
+    if (descriptor === null) return bad("EBADF", "descriptor is closed");
+    return descriptor;
   }
 
   static active(process: HostProcess): HostDescriptor[] {

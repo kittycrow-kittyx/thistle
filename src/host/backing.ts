@@ -1,4 +1,4 @@
-import { fallbackValue } from "../core/err.js";
+import { indexOr, mapOr } from "../core/err.js";
 import { withVfsLock, withImage, checkNative } from "./native-access.js";
 import { bad } from "../core/err.js";
 import { SourceLoad } from "./bytes.js";
@@ -72,7 +72,7 @@ interface Payload {
 /** Byte carriers only. Kernel memory owns all inode, permission and quota state. */
 export class HostBacking {
   private requirePayload(handle: number): Payload {
-    const carrier = this.payloads.get(handle);
+    const carrier = mapOr(this.payloads, handle, () => null);
     if (!carrier) return bad("EIO", "missing host byte carrier");
     return carrier;
   }
@@ -393,7 +393,7 @@ export class HostBacking {
         if (offset >= BigInt(previous.length) || write.bytes.length === 0) continue;
         const start = Number(offset), amount = Math.min(write.bytes.length, previous.length - start);
         const part = write.bytes.subarray(0, amount), current = replacement ?? previous;
-        if (part.every((byte, i) => byte === (fallbackValue(current[start + i], () => -1)))) continue;
+        if (part.every((byte, i) => byte === (indexOr(current, start + i, () => -1)))) continue;
         replacement = replacement ?? previous.slice();
         replacement.set(part, start);
       }

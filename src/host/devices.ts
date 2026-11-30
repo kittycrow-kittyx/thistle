@@ -1,4 +1,4 @@
-import { fallbackValue } from "../core/err.js";
+import { mapOr } from "../core/err.js";
 import { bad, mappedValue } from "../core/err.js";
 import { FD_FLAGS, FD_INODE, FD_KIND, FD_OFFSET, P_FSUID, THISTLE_FD_HOST, THISTLE_FD_READ, THISTLE_FD_WRITE, THISTLE_VFS_KIND_CHARACTER } from "../native/abi.js";
 import { loadU32, loadU64, storeU64 } from "../native/memory.js";
@@ -41,7 +41,7 @@ function receipt(descriptor: CarrierDescriptor, rights: number): DeviceReceipt |
     if ((loadU32(memory, state + FD_FLAGS) & rights) === 0) bad("EBADF", "device descriptor access denied");
     const identity = thistleVfsIdentity(memory, inode);
     const registry = memory.transports.devices;
-    const registered = fallbackValue(registry.get(inode), () => bad("EIO", "device transport unavailable"));
+    const registered = mapOr(registry, inode, () => bad("EIO", "device transport unavailable"));
     if (registered.identity !== identity || identity === 0n) bad("EIO", "device transport expired");
     return { inode, identity, offset: loadU64(memory, state + FD_OFFSET), device: registered.device };
   });
