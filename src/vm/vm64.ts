@@ -1,5 +1,5 @@
 import { VmFiles } from "./files.js";
-import { bad, KErr } from "../core/err.js";
+import { recoverAsync, bad, KErr } from "../core/err.js";
 import type { Sig } from "../core/proc.js";
 import type { Sys } from "../core/sys.js";
 import { enc } from "../io/stream.js";
@@ -235,8 +235,7 @@ export class Vm64 {
   }
 
   private async sys(n: number): Promise<void> {
-    try { this.set(0, await this.call(n)); }
-    catch (e) { if (e instanceof KErr) this.set(0, -BigInt(eno[e.code] ?? 29)); else throw e instanceof Error ? e : new Error(typeof e === "string" ? e : "non-Error VM exception"); }
+    this.set(0, await recoverAsync(() => this.call(n), e => { if (e instanceof KErr) return -BigInt(eno[e.code]); throw e; }));
   }
 
   private async call(n: number): Promise<bigint> {

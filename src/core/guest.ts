@@ -1,25 +1,27 @@
 import type { App } from "../apps/base.js";
 import type { Kern } from "./kernel.js";
 import type { Proc } from "./proc.js";
-import { bad, KErr, requireValue } from "./err.js";
+import { recover, bad, KErr, requireValue } from "./err.js";
 import { Sys } from "./sys.js";
 import { Exe, codec, isExe } from "../../thistle-asm/fmt.js";
 import { Vm } from "../vm/vm.js";
 import { Rv64 } from "../vm/rv64.js";
 import { Vm64 } from "../vm/vm64.js";
 
+function isWasm(bin: Uint8Array): boolean {
+  return bin.length >= 4 && new DataView(bin.buffer, bin.byteOffset, bin.byteLength).getUint32(0) === 0x0061736d;
+}
+
 function decodeExecutable(path: string, bin: Uint8Array): Exe {
-  try {
+  return recover(() => {
     const image = codec.unpack(bin);
     return image instanceof Exe ? image : bad("ENOEXEC", `${path}: not an executable`);
-  } catch (error) {
-    return bad("ENOEXEC", `${path}: ${error instanceof Error ? error.message : typeof error === "string" ? error : "non-Error executable failure"}`);
-  }
+  }, error => bad("ENOEXEC", `${path}: ${error.message}`));
 }
 
 export function validateExecutable(apps: ReadonlyMap<string, App>, path: string, bin: Uint8Array): void {
   // The guest image must have a supported format and an available interpreter before exec changes credentials.
-  if (bin.length >= 4 && (bin[0] ?? -1) === 0 && (bin[1] ?? -1) === 0x61 && (bin[2] ?? -1) === 0x73 && (bin[3] ?? -1) === 0x6d) return;
+  if (isWasm(bin)) return;
 
   if (isExe(bin)) { decodeExecutable(path, bin); return; }
 
@@ -38,7 +40,7 @@ export function validateExecutable(apps: ReadonlyMap<string, App>, path: string,
 
 export function executeImage(kernel: Kern, p: Proc, path: string, bin: Uint8Array, argv: string[]): Promise<number> {
   const sys = new Sys(kernel, p);
-  const wasm = bin.length >= 4 && (bin[0] ?? -1) === 0 && (bin[1] ?? -1) === 0x61 && (bin[2] ?? -1) === 0x73 && (bin[3] ?? -1) === 0x6d;
+  const wasm = isWasm(bin);
   if (wasm && !kernel.wasiGuest) throw new KErr("ENOSYS", "WebAssembly guest runner was not provided by the host");
   if (wasm && kernel.wasiGuest) return kernel.wasiGuest.run(sys, bin, [path, ...argv]);
   if (isExe(bin)) return executeNative(sys, path, bin, argv);

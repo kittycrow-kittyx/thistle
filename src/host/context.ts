@@ -57,14 +57,17 @@ export class HostContext {
       bad("EAGAIN", "canonical process allocation");
     }
     const view = new HostProcess(this.memory, hart);
+    let parked = false;
     try {
       view.installIdentity(credentials);
       checkNative(thistleProcessPark(this.memory, hart));
+      parked = true;
       return view;
-    } catch (error) {
-      thistleExitHart(this.memory, hart, 126);
-      if (pid !== 1) checkNative(thistleProcessReap(this.memory, 0, pid));
-      throw error instanceof Error ? error : new Error(typeof error === "string" ? error : "non-Error process allocation failure");
+    } finally {
+      if (!parked) {
+        thistleExitHart(this.memory, hart, 126);
+        if (pid !== 1) checkNative(thistleProcessReap(this.memory, 0, pid));
+      }
     }
   }
 }

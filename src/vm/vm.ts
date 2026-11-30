@@ -1,5 +1,5 @@
 import { VmFiles } from "./files.js";
-import { bad, KErr } from "../core/err.js";
+import { recoverAsync, bad, KErr } from "../core/err.js";
 import { wasiErrnoNumbers as eno } from "../core/errno.js";
 export { wasiErrnoNumbers as legacyErrnoNumbers } from "../core/errno.js";
 import type { Sig } from "../core/proc.js";
@@ -152,8 +152,7 @@ export class Vm {
   }
 
   private async sys(n: number): Promise<void> {
-    try { this.r[0] = await this.call(n) | 0; }
-    catch (e) { if (e instanceof KErr) this.r[0] = -(eno[e.code] ?? 29); else throw e instanceof Error ? e : new Error(typeof e === "string" ? e : "non-Error VM exception"); }
+    this.r[0] = await recoverAsync(() => this.call(n), e => { if (e instanceof KErr) return -eno[e.code]; throw e; }) | 0;
   }
 
   private async call(n: number): Promise<number> {

@@ -47,3 +47,23 @@ export function withValue<T, R>(value: T | null, use: (value: T) => R): R | null
 export function ensure<T>(condition: T, failure: () => never): asserts condition {
   if (!condition) failure();
 }
+
+/** Probe an operation that permits specific guest errno results. Unexpected failures propagate. */
+export function probe<T>(operation: () => T, allowed: readonly Errno[]): T | null {
+  return recover(operation, error => {
+    if (error instanceof KErr && allowed.includes(error.code)) return null;
+    throw error;
+  });
+}
+
+/** Normalise exceptions at synchronous host boundaries, preserving kernel error identities. */
+export function recover<T>(operation: () => T, failure: (error: Error) => T): T {
+  try { return operation(); }
+  catch (reason) { return failure(reason instanceof Error ? reason : new Error(String(reason))); }
+}
+
+/** Handle both immediate throws and delayed rejections from a host operation. */
+export async function recoverAsync<T>(operation: () => Promise<T>, failure: (error: Error) => T | Promise<T>, foreign: (message: string) => Error = message => new Error(message)): Promise<T> {
+  try { return await operation(); }
+  catch (reason) { return failure(reason instanceof Error ? reason : foreign(typeof reason === "string" ? reason : String(reason))); }
+}

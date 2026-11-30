@@ -1,6 +1,6 @@
 import { HostContext } from "../host/context.js";
 import { App } from "../apps/base.js";
-import { bad, KErr, msg, requireValue } from "./err.js";
+import { recoverAsync, probe, bad, KErr, msg, requireValue } from "./err.js";
 import { MemIn, MemOut, enc } from "../io/stream.js";
 import type { In, Out } from "../io/stream.js";
 import { Reg, Vfs } from "../fs/vfs.js";
@@ -136,10 +136,7 @@ export class Kern {
     env.set("HOME", home);
     env.set("USER", name);
     const p = new Proc({ pgid: pid, cmd: "thsh", argv: ["thsh"], cwd: "/", env, io }, this.canonical.create(pid, 1, cred));
-    try { p.cwd = home; }
-    catch (error) {
-      if (!(error instanceof KErr) || error.code !== "ENOENT") throw error instanceof Error ? error : new Error("session cwd failed");
-    }
+    probe(() => { p.cwd = home; }, ["ENOENT"]);
     env.set("PWD", p.cwd);
     holdStandardIo(io);
     p.state = "run";
@@ -161,8 +158,7 @@ export class Kern {
   install(a: App): void {
     this.reg(a);
     const p = `/bin/${a.name}`;
-    try { this.fs.mkfile(p, `#!thistle:${a.name}\n`, this.init().native, 0o755); }
-    catch (e) { if (!(e instanceof KErr) || e.code !== "EEXIST") throw e instanceof Error ? e : new Error(typeof e === "string" ? e : "non-Error kernel exception"); }
+    probe(() => this.fs.mkfile(p, `#!thistle:${a.name}\n`, this.init().native, 0o755), ["EEXIST"]);
   }
 
   which(name: string, p: Proc): string {
@@ -173,13 +169,12 @@ export class Kern {
     }
     for (const d of (p.env.get("PATH") ?? "/bin").split(":")) {
       const q = `${d.replace(/\/$/, "")}/${name}`;
-      try {
-        const h = this.fs.at(q, p.native);
-        this.fs.need(h.node, p.native, 1);
-        if (h.node instanceof Reg) return h.path;
-      } catch (error) {
-        if (!(error instanceof KErr) || !["ENOENT", "ENOTDIR", "EACCES"].includes(error.code)) throw error instanceof Error ? error : new Error(typeof error === "string" ? error : "non-Error kernel exception");
-      }
+      const match = probe(() => {
+        const hit = this.fs.at(q, p.native);
+        this.fs.need(hit.node, p.native, 1);
+        return hit.node instanceof Reg ? hit.path : null;
+      }, ["ENOENT", "ENOTDIR", "EACCES"]);
+      if (match !== null) return match;
     }
     return bad("ENOENT", `${name}: command not found`);
   }
@@ -282,26 +277,20 @@ export class Kern {
     p.state = "run";
     let code = 126;
     try {
-      for (;;) {
-        try {
-          code = await executeImage(this, p, path, bin, argv);
-
-          break;
-        } catch (error) {
-          if (!(error instanceof ExecReplace)) throw error instanceof Error ? error : new Error(typeof error === "string" ? error : "non-Error kernel exception");
-
-          replaceProcessImage(p, error);
-
-          path = error.path;
-          bin = error.image;
-          argv = error.args;
-
-
+      code = await recoverAsync(async () => {
+        for (;;) {
+          const outcome = await recoverAsync<number | ExecReplace>(
+            () => executeImage(this, p, path, bin, argv),
+            error => { if (error instanceof ExecReplace) return error; throw error; },
+          );
+          if (typeof outcome === "number") return outcome;
+          replaceProcessImage(p, outcome);
+          path = outcome.path;
+          bin = outcome.image;
+          argv = outcome.args;
           this.log(`proc: pid=${p.pid} exec=${path}`);
         }
-      }
-    } catch (e) {
-      code = await this.processFailure(p, e instanceof Error ? e : typeof e === "string" ? e : "non-Error process failure");
+      }, error => this.processFailure(p, error));
     } finally {
       if (p.allHeld) {
         for (const f of p.fds.attachments()) f.release();

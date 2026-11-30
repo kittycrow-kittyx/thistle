@@ -1,4 +1,4 @@
-import { bad, KErr } from "../core/err.js";
+import { recover, probe, bad, KErr } from "../core/err.js";
 import { dec, enc } from "../io/stream.js";
 import { HostInode } from "../host/inode.js";
 import { HostDescriptor } from "../host/descriptor.js";
@@ -107,11 +107,7 @@ export class Vfs {
 
   /** Replace/append through a canonical open, including write-only files. */
   writeb(path: string, bytes: Uint8Array, process: HostProcess, add = false, mode = 0o666): void {
-    let existing: VNode | null = null;
-    try { existing = this.at(path, process).node; }
-    catch (error) {
-      if (!(error instanceof KErr) || error.code !== "ENOENT") throw error instanceof Error ? error : new Error("filesystem resolution failed");
-    }
+    const existing = probe(() => this.at(path, process).node, ["ENOENT"]);
     if (existing === null) { this.createFile(path, bytes, process, mode, false); return; }
     if (existing instanceof Dir) bad("EISDIR", path);
     const descriptor = HostDescriptor.open(process, existing.view, add ? 6 : 2);
@@ -130,14 +126,16 @@ export class Vfs {
     const flags = OPEN_WRITE | OPEN_CREATE | (exclusive ? OPEN_EXCLUSIVE : 0);
     const descriptor = HostDescriptor.openPath(process, path, flags, mode);
     const inode = descriptor.inodeView() ?? bad("EIO", "file creation has no inode");
+    let complete = false;
     try {
       const originalMode = inode.metadata().mode;
       descriptor.replaceFile(data);
       if ((originalMode & 0o6000) !== 0) inode.chmod(process, originalMode);
-    } catch (error) {
-      if (exclusive) this.rm(path, process);
-      throw error instanceof Error ? error : new Error("file creation failed");
-    } finally { descriptor.close(); }
+      complete = true;
+    } finally {
+      try { if (exclusive && !complete) this.rm(path, process); }
+      finally { descriptor.close(); }
+    }
     return new Reg(inode, process, this.volume.backing);
   }
 
@@ -218,8 +216,10 @@ export class Vfs {
     const root = absolute.slice(0, Math.max(1, absolute.search(/[*?]|\[[^\]]+\]/)));
     const base = root.slice(0, root.lastIndexOf("/")) || "/", rx = wrx(absolute);
     const prefix = cwd === "/" ? "/" : cwd + "/";
-    try { return this.paths(base, process).filter(path => rx.test(path)).map(path => pattern.startsWith("/") || !path.startsWith(prefix) ? path : path.slice(prefix.length)); }
-    catch (error) { if (error instanceof KErr) return []; throw error instanceof Error ? error : new Error("glob failed"); }
+    return recover(() => this.paths(base, process).filter(path => rx.test(path)).map(path => pattern.startsWith("/") || !path.startsWith(prefix) ? path : path.slice(prefix.length)), error => {
+      if (error instanceof KErr) return [];
+      throw error;
+    });
   }
 
   used(): number { return this.volume.used(); }

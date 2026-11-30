@@ -6,7 +6,7 @@ import { ensure } from "../core/err.js";
 import type { TerminalState } from "../io/stream.js";
 import { withValue } from "../core/err.js";
 import { requireValue } from "../core/err.js";
-import { bad, KErr } from "../core/err.js";
+import { recoverAsync, probe, bad, KErr } from "../core/err.js";
 import type { Errno } from "../core/err.js";
 import type { Sys } from "../core/sys.js";
 import { enc } from "../io/stream.js";
@@ -616,13 +616,7 @@ export class Rv64 {
     const descriptor = exports.thistleHostDescriptor(0, hart);
     const address = exports.thistleHostAddress(0, hart);
     const length = exports.thistleHostLength(0, hart);
-    let value: bigint;
-    try {
-      value = BigInt(await this.write(descriptor, this.m.read(address, length)));
-    } catch (caughtValue) { const error = caughtValue instanceof Error ? caughtValue : new Error(typeof caughtValue === "undefined" ? "undefined" : String(caughtValue));
-      if (!(error instanceof KErr)) throw error;
-      value = -BigInt(eno[error.code] ?? 5);
-    }
+    const value = await recoverAsync(async () => BigInt(await this.write(descriptor, this.m.read(address, length))), this.syscallFailure);
     if (!this.executionActive) return;
     if (exports.thistleResumeHost(0, hart, value) !== 0) {
       bad("EPROTO", `Thistle hart ${hart} host resume failed`);
@@ -742,14 +736,13 @@ export class Rv64 {
   private async sys(): Promise<void> {
     // Capture the originating hart: another hart may run while this syscall awaits.
     const registers = this.x;
-    try {
-      const result = await this.call(Number(ux(requireValue(registers[17] ?? null, "src/vm/rv64.ts:1322"))));
-      if (this.executionActive) registers[10] = sx(result, 64);
-    }
-    catch (caughtValue) { const e = caughtValue instanceof Error ? caughtValue : new Error(typeof caughtValue === "undefined" ? "undefined" : String(caughtValue));
-      if (!(e instanceof KErr)) throw e;
-      if (this.executionActive) registers[10] = sx(-BigInt(eno[e.code] ?? 5), 64);
-    }
+    const result = await recoverAsync(() => this.call(Number(ux(requireValue(registers[17] ?? null, "syscall number")))), this.syscallFailure);
+    if (this.executionActive) registers[10] = sx(result, 64);
+  }
+
+  private syscallFailure(error: Error): bigint {
+    if (!(error instanceof KErr)) throw error;
+    return -BigInt(eno[error.code]);
   }
 
   private async call(n: number): Promise<bigint> {
@@ -808,19 +801,7 @@ export class Rv64 {
         const to = this.path(arg2, this.str(arg3));
 
         if (flags & 1) {
-          let exists = true;
-
-          try {
-            this.s.stat(to, false);
-          } catch (caughtValue) { const error = caughtValue instanceof Error ? caughtValue : new Error(typeof caughtValue === "undefined" ? "undefined" : String(caughtValue));
-            // Guest state updates stay inside the selected instruction or syscall path.
-            //@cg-expect-warning
-            if (!(error instanceof KErr) || error.code !== "ENOENT") {
-              throw error;
-            }
-            exists = false;
-          }
-
+          const exists = probe(() => this.s.stat(to, false), ["ENOENT"]) !== null;
           ensure(!(exists), () => bad("EEXIST", to));
         }
 
@@ -1014,14 +995,12 @@ export class Rv64 {
 
   private async execImage(path: string, argv: string[], env: Map<string, string>): Promise<never> {
     this.flushAllShared();
-    try {
-      return await this.s.exec(path, argv, env);
-    } catch (error) {
-      if (!(error instanceof ExecReplace)) throw error instanceof Error ? error : new Error("exec failed");
+    return recoverAsync(() => this.s.exec(path, argv, env), error => {
+      if (!(error instanceof ExecReplace)) throw error;
       this.s.chk();
       this.releaseFileMappings();
       throw error;
-    }
+    });
   }
 
   private vfExit(code: bigint): bigint {
@@ -1075,7 +1054,7 @@ export class Rv64 {
     if (ac === 3) bad("EINVAL", "invalid open access mode");
 
     let made = false;
-    try {
+    const directory = await recoverAsync(async (): Promise<number | null> => {
       const st = this.s.stat(path);
 
       /*
@@ -1094,7 +1073,8 @@ export class Rv64 {
       if (fl & O_DIRECTORY) bad("ENOTDIR", path);
       if (fl & O_CREAT && fl & O_EXCL) bad("EEXIST", path);
       await this.s.materialise(path);
-    } catch (caughtValue) { const e = caughtValue instanceof Error ? caughtValue : new Error(typeof caughtValue === "undefined" ? "undefined" : String(caughtValue));
+      return null;
+    }, e => {
       if (!(e instanceof KErr) || e.code !== "ENOENT" || !(fl & O_CREAT)) {
         throw e;
       }
@@ -1103,7 +1083,9 @@ export class Rv64 {
 
       this.s.mkfile(path, new Uint8Array(), mode || 0o666);
       made = true;
-    }
+      return null;
+    });
+    if (directory !== null) return directory;
 
     const plus = ac === O_RDWR;
     const wr = ac === O_WRONLY || plus;
@@ -1691,14 +1673,15 @@ default: { q = [MASK, MASK]; }
     if (fixed) this.flushShared(ux(addr0), length);
     const at = thistleMapHostDescriptor(memory, hart, ux(addr0), len0, prot0, flags0, fd, ux(off0));
     if (at < 0n) return at;
+    let populated = false;
     try {
       const range = mappedRanges(this.s.p.native).find(mapping => mapping.at === at)
         ?? bad("EPROTO", "missing canonical file mapping");
       this.populateMapping(range);
+      populated = true;
       return at;
-    } catch (error) {
-      checkNative(Number(thistleUnmapHostFile(memory, hart, at, al(len0))));
-      throw error instanceof Error ? error : new Error("mapped byte load failed");
+    } finally {
+      if (!populated) checkNative(Number(thistleUnmapHostFile(memory, hart, at, al(len0))));
     }
   }
 

@@ -1,4 +1,4 @@
-import { KErr, bad } from "../core/err.js";
+import { recoverAsync, KErr, bad } from "../core/err.js";
 
 export type Hdr = Record<string, string>;
 
@@ -87,6 +87,7 @@ export class Net {
     let body = r.body ?? null;
     const hops: string[] = [];
     try {
+      return await recoverAsync(async () => {
       for (let n = 0;; n++) {
         this.calls++;
         this.tx += body === null ? 0 : body.length;
@@ -101,11 +102,12 @@ export class Net {
         url = this.url(new URL(location, url).href);
         if (x.status === 303 || ((x.status === 301 || x.status === 302) && verb === "POST")) { verb = "GET"; body = null; }
       }
-    } catch (e) {
+      }, e => {
       this.fails++;
       if (ac.signal.aborted && parent !== null && parent.aborted) throw new KErr("EINTR", "network request interrupted");
       if (ac.signal.aborted) throw new KErr("ETIMEDOUT", r.url);
-      throw e instanceof Error ? e : new KErr("EIO", typeof e === "string" ? e : "non-Error network failure");
+      throw e;
+      }, message => new KErr("EIO", message));
     } finally {
       clearTimeout(id);
       if (parent !== null) parent.removeEventListener("abort", stop);
