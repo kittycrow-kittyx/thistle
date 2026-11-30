@@ -1,3 +1,4 @@
+import { fallbackValue } from "./err.js";
 import { HostContext } from "../host/context.js";
 import { App } from "../apps/base.js";
 import { recoverAsync, probe, bad, KErr, msg, requireValue, mappedValue } from "./err.js";
@@ -211,9 +212,9 @@ export class Kern {
     const pid = this.canonical.nextPid();
     const streams = opt.io;
     const io: Io = {
-      sin: (streams === null ? null : streams.sin) ?? par.input(0) ?? new MemIn(),
-      sout: (streams === null ? null : streams.sout) ?? par.output(1) ?? new MemOut(),
-      serr: (streams === null ? null : streams.serr) ?? par.output(2) ?? new MemOut(),
+      sin: fallbackValue(streams === null ? null : streams.sin, () => fallbackValue(par.input(0), () => new MemIn())),
+      sout: fallbackValue(streams === null ? null : streams.sout, () => fallbackValue(par.output(1), () => new MemOut())),
+      serr: fallbackValue(streams === null ? null : streams.serr, () => fallbackValue(par.output(2), () => new MemOut())),
     };
     if (!opt.fds) holdStandardIo(io);
     const cred = this.executableCred(path, node, par.cred);
@@ -268,7 +269,7 @@ export class Kern {
     if (error instanceof KErr && error.code === "EPIPE") return 141;
     const code = error instanceof KErr ? error.code === "EINTR" ? 130 : error.code === "ENOEXEC" || error.code === "EACCES" ? 126 : error.code === "ENOENT" ? 127 : 1 : 1;
     const output = p.output(2);
-    if (output !== null) await output.wr(enc(`${p.argv[0] ?? p.cmd}: ${msg(error)}\n`));
+    if (output !== null) await output.wr(enc(`${fallbackValue(p.argv[0], () => p.cmd)}: ${msg(error)}\n`));
     return code;
   }
 
@@ -305,7 +306,7 @@ export class Kern {
   }
 
   async wait(pid: number, par: Proc): Promise<number> {
-    const p = this.procs.get(pid) ?? bad("ESRCH", String(pid));
+    const p = fallbackValue(this.procs.get(pid), () => bad("ESRCH", String(pid)));
     if (p.ppid !== par.pid && par.native.id("euid") !== 0) bad("ECHILD", String(pid));
     const n = await p.done;
     this.reap(pid, par);

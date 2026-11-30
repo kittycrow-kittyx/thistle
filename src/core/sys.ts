@@ -1,3 +1,4 @@
+import { fallbackValue } from "./err.js";
 import { changeDirectory, changeDirectoryInode, directoryPath } from "../host/cwd.js";
 import { HostDescriptor } from "../host/descriptor.js";
 import { fileKind, statView } from "../fs/vfs.js";
@@ -54,7 +55,7 @@ export class Sys {
   setGroups(groups: number[]): void { this.p.native.setGroups(groups); }
 
   async inb(): Promise<Uint8Array> {
-    const input = this.p.input(0) ?? bad("EBADF", "stdin");
+    const input = fallbackValue(this.p.input(0), () => bad("EBADF", "stdin"));
     const q: Uint8Array[] = [];
     let n = 0;
     for (;;) {
@@ -70,7 +71,7 @@ export class Sys {
   }
 
   async chunkb(): Promise<Uint8Array> {
-    const input = this.p.input(0) ?? bad("EBADF", "stdin");
+    const input = fallbackValue(this.p.input(0), () => bad("EBADF", "stdin"));
     return input.rd(this.p.ac.signal);
   }
 
@@ -79,12 +80,12 @@ export class Sys {
   async input(): Promise<string> { return dec(await this.inb()); }
 
   async out(s: string | Uint8Array): Promise<number> {
-    const out = this.p.output(1) ?? bad("EBADF", "stdout");
+    const out = fallbackValue(this.p.output(1), () => bad("EBADF", "stdout"));
     return out.wr(typeof s === "string" ? enc(s) : s);
   }
 
   async err(s: string | Uint8Array): Promise<number> {
-    const out = this.p.output(2) ?? bad("EBADF", "stderr");
+    const out = fallbackValue(this.p.output(2), () => bad("EBADF", "stderr"));
     return out.wr(typeof s === "string" ? enc(s) : s);
   }
 
@@ -180,7 +181,7 @@ export class Sys {
 
   private fdInode(fd: number): HostInode {
     const descriptor = this.p.fds.require(fd);
-    return descriptor.inodeView() ?? bad("EBADF", String(fd));
+    return fallbackValue(descriptor.inodeView(), () => bad("EBADF", String(fd)));
   }
 
   async fdTruncate(fd: number, size: number): Promise<void> {

@@ -21,6 +21,11 @@ export const msg = (e: Error | string): string => {
   return e instanceof Error ? e.message : String(e);
 };
 
+/** Evaluate a fallback only for null or undefined, without re-reading the source. */
+export function fallbackValue<T, F>(value: T, fallback: () => F): NonNullable<T> | F {
+  return value == null ? fallback() : value;
+}
+
 /** Read a required indexed value without hiding an invalid index or missing entry. */
 export function requireValue<T>(value: T | null, expression: string): T {
   if (value === null) throw new KErr("EFAULT", `missing value: ${expression}`);
@@ -31,14 +36,14 @@ export function requireValue<T>(value: T | null, expression: string): T {
 export function indexedValue<T>(values: ArrayLike<T>, index: number): T | null;
 export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F): T | F;
 export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F | null = null): T | F | null {
-  return values[index] ?? fallback;
+  return fallbackValue(values[index], () => fallback);
 }
 
 /** Read an optional map entry with an explicit missing-value result. */
 export function mappedValue<K, V>(values: ReadonlyMap<K, V>, key: K): V | null;
 export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F): V | F;
 export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F | null = null): V | F | null {
-  return values.get(key) ?? fallback;
+  return fallbackValue(values.get(key), () => fallback);
 }
 
 /** Apply an operation only when its input is present. */
