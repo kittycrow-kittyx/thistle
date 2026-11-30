@@ -396,6 +396,16 @@ const release = (memory: ThistleMemory, at: Ptr): void => atomicStoreI32(memory,
 export const thistleKernelInit = (memory: ThistleMemory, maxHarts: U32, threaded: boolean): I32 =>
   thistleKernelInitWithVfs(memory, maxHarts, threaded, THISTLE_VFS_INODE_CAPACITY, THISTLE_VFS_DENTRY_CAPACITY, THISTLE_VFS_DATA_CAPACITY);
 
+const initialiseUnboundHarts = (memory: ThistleMemory, maxHarts: U32): void => {
+  // An unused hart has no process. Zero is a valid process slot, so clearing
+  // memory alone would make every uninitialised hart appear bound to PID 1.
+  let unboundHart: U32 = 0;
+  while (unboundHart < maxHarts) {
+    storeU32(memory, hartAt(unboundHart) + H_PROCESS_SLOT, INVALID_PROCESS);
+    unboundHart += 1;
+  }
+};
+
 export const thistleKernelInitWithVfs = (
   memory: ThistleMemory, maxHarts: U32, threaded: boolean,
   inodeCapacity: U32, dentryCapacity: U32, dataCapacity: U32,
@@ -426,13 +436,7 @@ export const thistleKernelInitWithVfs = (
   if (physical < pageTables || physical > total || total - physical < THISTLE_GUEST_PAGE_SIZE) return THISTLE_FAULT_MEMORY;
   // Initialise all metadata before publishing the magic and table offsets to other harts.
   fill(memory, THISTLE_CONTROL_BASE, physical, 0);
-  // An unused hart has no process. Zero is a valid process slot, so clearing
-  // memory alone would make every uninitialised hart appear bound to PID 1.
-  let unboundHart: U32 = 0;
-  while (unboundHart < maxHarts) {
-    storeU32(memory, hartAt(unboundHart) + H_PROCESS_SLOT, INVALID_PROCESS);
-    unboundHart += 1;
-  }
+  initialiseUnboundHarts(memory, maxHarts);
   storeU32(memory, THISTLE_CONTROL_BASE + C_MAGIC, THISTLE_MAGIC);
   storeU32(memory, THISTLE_CONTROL_BASE + C_ABI, THISTLE_ABI_VERSION);
   storeU32(memory, THISTLE_CONTROL_BASE + C_FLAGS, threaded ? THISTLE_FLAG_THREADED : 0);

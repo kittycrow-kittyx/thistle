@@ -3,7 +3,7 @@ import { HostDescriptor } from "../host/descriptor.js";
 import { fileKind, statView } from "../fs/vfs.js";
 import type { Kind } from "../fs/vfs.js";
 import type { HostInode } from "../host/inode.js";
-import { bad, KErr } from "./err.js";
+import { bad, KErr, mappedValue } from "./err.js";
 import { emptyStart } from "./kernel.js";
 import type { Kern, PInfo, Start } from "./kernel.js";
 import { Fd, Proc } from "./proc.js";
@@ -91,7 +91,7 @@ export class Sys {
   env(): Map<string, string>;
   env(k: string): string | null;
   env(k: string | null = null): string | Map<string, string> | null {
-    return k === null ? new Map(this.p.env) : this.p.env.get(k) ?? null;
+    return k === null ? new Map(this.p.env) : mappedValue(this.p.env, k);
   }
 
   setenv(k: string, v: string): void { this.p.env.set(k, v); }
@@ -159,7 +159,7 @@ export class Sys {
   }
 
   close(fd: number): void {
-    const f = this.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.p.fds.require(fd);
     this.p.fds.delete(fd);
     f.release();
   }
@@ -167,24 +167,24 @@ export class Sys {
   dup(fd: number, nu: number | null = null): number { return this.k.cloneFd(this.p, fd, nu); }
 
   fdr(fd: number, len = 65536): Uint8Array {
-    return (this.p.fds.get(fd) ?? bad("EBADF", String(fd))).readFile(len);
+    return (this.p.fds.require(fd)).readFile(len);
   }
 
   fdw(fd: number, bytes: Uint8Array): number {
-    return (this.p.fds.get(fd) ?? bad("EBADF", String(fd))).writeFile(bytes);
+    return (this.p.fds.require(fd)).writeFile(bytes);
   }
 
   seek(fd: number, off: number, whence = 0): number {
-    return (this.p.fds.get(fd) ?? bad("EBADF", String(fd))).seekFile(off, whence);
+    return (this.p.fds.require(fd)).seekFile(off, whence);
   }
 
   private fdInode(fd: number): HostInode {
-    const descriptor = this.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const descriptor = this.p.fds.require(fd);
     return descriptor.inodeView() ?? bad("EBADF", String(fd));
   }
 
   async fdTruncate(fd: number, size: number): Promise<void> {
-    await (this.p.fds.get(fd) ?? bad("EBADF", String(fd))).resizeFile(size);
+    await (this.p.fds.require(fd)).resizeFile(size);
   }
 
   async truncate(path: string, size: number): Promise<void> {
@@ -196,7 +196,7 @@ export class Sys {
   fdStat(fd: number): St { return statView(this.fdInode(fd)); }
 
   fdList(fd: number): Array<[string, { ino: number; kind: Kind }]> {
-    const descriptor = this.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const descriptor = this.p.fds.require(fd);
     return descriptor.directoryEntries().map(item => [item.name, { ino: item.inode, kind: fileKind(item.kind) }]);
   }
 

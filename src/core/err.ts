@@ -28,13 +28,17 @@ export function requireValue<T>(value: T | null, expression: string): T {
 }
 
 /** Read an optional array slot with an explicit missing-value result. */
-export function indexedValue<T>(values: ArrayLike<T>, index: number): T | null {
-  return values[index] ?? null;
+export function indexedValue<T>(values: ArrayLike<T>, index: number): T | null;
+export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F): T | F;
+export function indexedValue<T, F>(values: ArrayLike<T>, index: number, fallback: F | null = null): T | F | null {
+  return values[index] ?? fallback;
 }
 
 /** Read an optional map entry with an explicit missing-value result. */
-export function mappedValue<K, V>(values: ReadonlyMap<K, V>, key: K): V | null {
-  return values.get(key) ?? null;
+export function mappedValue<K, V>(values: ReadonlyMap<K, V>, key: K): V | null;
+export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F): V | F;
+export function mappedValue<K, V, F>(values: ReadonlyMap<K, V>, key: K, fallback: F | null = null): V | F | null {
+  return values.get(key) ?? fallback;
 }
 
 /** Apply an operation only when its input is present. */
@@ -59,7 +63,7 @@ export function probe<T>(operation: () => T, allowed: readonly Errno[]): T | nul
 /** Normalise exceptions at synchronous host boundaries, preserving kernel error identities. */
 export function recover<T>(operation: () => T, failure: (error: Error) => T): T {
   try { return operation(); }
-  catch (reason) { return failure(reason instanceof Error ? reason : new Error(String(reason))); }
+  catch (reason) { return failure(reason instanceof Error ? reason : new Error(typeof reason === "string" ? reason : "non-Error host failure", { cause: reason })); }
 }
 
 /** Start immediately; the async return converts a synchronous throw into a rejection. */

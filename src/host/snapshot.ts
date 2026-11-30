@@ -1,4 +1,4 @@
-import { bad } from "../core/err.js";
+import { bad, mappedValue } from "../core/err.js";
 import type { TreeEnt } from "../fs/tree.js";
 import { dec } from "../io/stream.js";
 import { fileSum } from "./bytes.js";
@@ -50,7 +50,7 @@ export const dumpHostTree = (process: HostProcess, backing: HostBacking): TreeEn
   const start = process.snapshotGeneration();
   const entries: TreeEnt[] = [], seen = new Map<number, TreeEnt>();
   const walk = (view: HostInode, path: string): void => {
-    const previous = seen.get(view.ino) ?? null;
+    const previous = mappedValue(seen, view.ino);
     if (previous !== null && previous.k === "d") bad("EIO", "canonical directory has multiple parents");
     if (previous !== null) {
       entries.push({ ...previous, p: path });

@@ -1,5 +1,4 @@
-import { ensure } from "../core/err.js";
-import { requireValue } from "../core/err.js";
+import { ensure, requireValue, indexedValue, mappedValue } from "../core/err.js";
 import type { TreeEnt } from "../fs/tree.js";
 import {
   THISTLE_VFS_DATA_CAPACITY,
@@ -36,7 +35,7 @@ const checkedTime = (value: number, label: string): number => {
 };
 
 const sameBytes = (left: Uint8Array, right: Uint8Array): boolean =>
-  left.length === right.length && left.every((value, index) => value === (right[index] ?? null));
+  left.length === right.length && left.every((value, index) => value === (indexedValue(right, index)));
 
 const kind = (entry: TreeEnt): number => {
   if (entry.k === "f") return THISTLE_VFS_KIND_FILE;
@@ -76,7 +75,7 @@ const parentPath = (path: string): string => {
 
 const fnv = (bytes: Uint8Array, from: number): number => {
   let hash = 0x811c9dc5;
-  for (let index = from; index < bytes.length; index++) hash = Math.imul(hash ^ requireValue(bytes[index] ?? null, "src/thistle/vfs-host.ts:71"), 0x01000193);
+  for (let index = from; index < bytes.length; index++) hash = Math.imul(hash ^ requireValue(indexedValue(bytes, index), "src/thistle/vfs-host.ts:71"), 0x01000193);
   return hash >>> 0;
 };
 
@@ -99,7 +98,7 @@ const indexInodes = (entries: VfsEntries, paths: Map<string, TreeEnt>, hostFiles
     const bytes = payload(entry, hostFiles);
     const logicalSize = entry.data === null && entry.source !== null ? entry.source.size : bytes.length;
     if (entry.k === "f" && entry.size !== null && entry.size !== logicalSize) throw new Error(`inconsistent Thistle VFS file size at ${entry.p}`);
-    const previous = (inodes.get(entry.id) ?? null);
+    const previous = (mappedValue(inodes, entry.id));
     if (previous) {
       const original = previous.entry;
       const sameSource = original.source === entry.source || original.source !== null && entry.source !== null &&
@@ -111,12 +110,12 @@ const indexInodes = (entries: VfsEntries, paths: Map<string, TreeEnt>, hostFiles
       inodes.set(entry.id, { entry, payload: bytes, nlink: 0 });
     }
     paths.set(entry.p, entry);
-    links.set(entry.id, (links.get(entry.id) ?? 0) + 1);
+    links.set(entry.id, (mappedValue(links, entry.id, 0)) + 1);
   }
 
   const result = [...inodes.values()].sort((left, right) => left.entry.id - right.entry.id);
   for (const inode of result) {
-    inode.nlink = links.get(inode.entry.id) ?? 0;
+    inode.nlink = mappedValue(links, inode.entry.id, 0);
     if (inode.entry.k === "d" && inode.nlink !== 1) throw new Error(`Thistle VFS directory has multiple parents at ${inode.entry.p}`);
   }
   return result;
@@ -149,7 +148,7 @@ interface DentryImage { entry: TreeEnt; parent: TreeEnt; name: Uint8Array; }
 
 const indexDentries = (entries: VfsEntries, paths: Map<string, TreeEnt>): DentryImage[] => {
   return entries.filter(entry => entry.p !== "/").map(entry => {
-    const parent = (paths.get(parentPath(entry.p)) ?? null);
+    const parent = (mappedValue(paths, parentPath(entry.p)));
     if (!parent || parent.k !== "d") throw new Error(`missing Thistle VFS parent directory for ${entry.p}`);
     const name = encoder.encode(entry.p.slice(entry.p.lastIndexOf("/") + 1));
     if (name.length === 0 || name.length > 255 || name.some(value => value === 0 || value === 47)) {
@@ -188,7 +187,7 @@ const planImage = (source: VfsEntries, hostFiles: boolean): HostVfsImage => {
   const paths = new Map<string, TreeEnt>();
   const inodeImages = indexInodes(entries, paths, hostFiles);
 
-  const root = (paths.get("/") ?? null);
+  const root = (mappedValue(paths, "/"));
   if (!root || root.k !== "d") throw new Error("Thistle VFS image requires one directory root");
   if (inodeImages.length === 0 || inodeImages.length >= THISTLE_VFS_INODE_CAPACITY) throw new Error("Thistle VFS inode table is full");
   if (entries.length - 1 > THISTLE_VFS_DENTRY_CAPACITY) throw new Error("Thistle VFS dentry table is full");

@@ -1,5 +1,5 @@
 import { bad } from "../core/err.js";
-import type { RvMemory } from "../vm/mem64.js";
+import { GuestScalarReader, type RvMemory } from "../vm/mem64.js";
 import { P_PAGE_COUNT, P_PAGE_TABLE, P_PAGE_CAPACITY, P_PID, THISTLE_GUEST_PAGE_SIZE, THISTLE_PAGE_ENTRY_SIZE, PAGE_DIRTY_FRAME } from "../native/abi.js";
 import { thistleGuestPage, thistleMarkGuestWrite } from "../native/kernel.js";
 import { clearDirtyBytes } from "./arena.js";
@@ -44,7 +44,7 @@ const pageDirtySpans = (memory: ThistleMemory, entry: number, at: bigint, end: b
 };
 
 /** Direct-Thistle view of the sparse memory representation also generated into Thistle. */
-export class ThistleMem64 implements RvMemory {
+export class ThistleMem64 extends GuestScalarReader implements RvMemory {
   private readonly pid: number;
   constructor(
     private readonly memory: ThistleMemory,
@@ -54,6 +54,7 @@ export class ThistleMem64 implements RvMemory {
     private readonly page: ThistlePageLookup = (hart, address, create) => thistleGuestPage(memory, hart, address, create),
     private readonly onWrite: ((address: bigint, length: number) => void) | null = null,
   ) {
+    super();
     const record = processForHart(memory, hart);
     if (record === INVALID_POINTER) bad("ESRCH", "unbound guest memory view");
     this.pid = loadU32(memory, record + P_PID);
@@ -145,17 +146,6 @@ break; }
     }
   }
 
-  u8(at: bigint): number { return this.scalarView(at, 1).getUint8(0); }
-  i8(at: bigint): bigint { return BigInt(this.scalarView(at, 1).getInt8(0)); }
-  u16(at: bigint): number { return this.scalarView(at, 2).getUint16(0, true); }
-  i16(at: bigint): bigint { return BigInt(this.scalarView(at, 2).getInt16(0, true)); }
-  u32(at: bigint): number { return this.scalarView(at, 4).getUint32(0, true); }
-  i32(at: bigint): bigint { return BigInt(this.scalarView(at, 4).getInt32(0, true)); }
-  u64(at: bigint): bigint { return this.scalarView(at, 8).getBigUint64(0, true); }
-  i64(at: bigint): bigint { return this.scalarView(at, 8).getBigInt64(0, true); }
-  f32(at: bigint): number { return this.scalarView(at, 4).getFloat32(0, true); }
-  f64(at: bigint): number { return this.scalarView(at, 8).getFloat64(0, true); }
-
   set8(at: bigint, n: bigint | number): void { this.write(at, Uint8Array.of(Number(BigInt.asUintN(8, BigInt(n))))); }
   set16(at: bigint, n: bigint | number): void { this.setNumber(at, BigInt(n), 2); }
   set32(at: bigint, n: bigint | number): void { this.setNumber(at, BigInt(n), 4); }
@@ -173,7 +163,7 @@ break; }
     this.write(at, bytes);
   }
 
-  private scalarView(at: bigint, size: number): DataView {
+  protected scalarView(at: bigint, size: number): DataView {
     const bytes = this.read(at, size);
     return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }

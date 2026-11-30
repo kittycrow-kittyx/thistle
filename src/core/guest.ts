@@ -1,7 +1,7 @@
 import type { App } from "../apps/base.js";
 import type { Kern } from "./kernel.js";
 import type { Proc } from "./proc.js";
-import { recover, bad, KErr, requireValue } from "./err.js";
+import { recover, bad, KErr, requireValue, indexedValue } from "./err.js";
 import { Sys } from "./sys.js";
 import { Exe, codec, isExe } from "../../thistle-asm/fmt.js";
 import { Vm } from "../vm/vm.js";
@@ -28,7 +28,7 @@ export function validateExecutable(apps: ReadonlyMap<string, App>, path: string,
   const source = new TextDecoder().decode(bin);
   const app = /^#!thistle:([^\n]+)\n/.exec(source);
 
-  if (app && !apps.has(requireValue(app[1] ?? null, "app[1]"))) bad("ENOEXEC", `${path}: missing app ${app[1] ?? ""}`);
+  if (app && !apps.has(requireValue(indexedValue(app, 1), "app[1]"))) bad("ENOEXEC", `${path}: missing app ${indexedValue(app, 1, "")}`);
   if (app) return;
 
   const shell = source.startsWith("#!/bin/thsh\n") || source.startsWith("#!/bin/sh\n");
@@ -47,7 +47,7 @@ export function executeImage(kernel: Kern, p: Proc, path: string, bin: Uint8Arra
   const src = new TextDecoder().decode(bin);
   const m = /^#!thistle:([^\n]+)\n/.exec(src);
   if (m) {
-    const app = kernel.apps.get(requireValue(m[1] ?? null, "m[1]")) ?? bad("ENOEXEC", `${path}: missing app ${m[1] ?? ""}`);
+    const app = kernel.apps.get(requireValue(indexedValue(m, 1), "m[1]")) ?? bad("ENOEXEC", `${path}: missing app ${indexedValue(m, 1, "")}`);
     return argv.includes("--help") ? app.help(sys) : app.run(sys, argv);
   }
   if (src.startsWith("#!/bin/thsh\n") || src.startsWith("#!/bin/sh\n")) {

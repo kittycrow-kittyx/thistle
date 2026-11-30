@@ -69,7 +69,7 @@ test("host recovery starts immediately, retains errno identity and never retries
     await assert.rejects(result, (error: Error) => error === denied);
     assert.equal(handled, 1);
   }
-  await assert.rejects(recoverAsync(() => Promise.reject("transport stopped"),
+  await assert.rejects(recoverAsync<number>(() => Promise.reject<number>("transport stopped"),
     error => { throw error; }, message => new KErr("EIO", message)),
     { name: "KErr", code: "EIO", message: "transport stopped" });
 });

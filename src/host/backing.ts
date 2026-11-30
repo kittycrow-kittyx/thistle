@@ -70,6 +70,12 @@ interface Payload {
 
 /** Byte carriers only. Kernel memory owns all inode, permission and quota state. */
 export class HostBacking {
+  private requirePayload(handle: number): Payload {
+    const carrier = this.payloads.get(handle);
+    if (!carrier) return bad("EIO", "missing host byte carrier");
+    return carrier;
+  }
+
   private readonly payloads = new Map<number, Payload>();
   private sequence = 1;
   private readonly root: { readonly ino: number; readonly identity: bigint };
@@ -176,7 +182,7 @@ export class HostBacking {
       if (!thistleVfsAccess(this.memory, proc, view.ino, 4)) bad("EACCES", "backing read denied");
       const handle = thistleVfsBacking(this.memory, view.ino);
       if (handle === 0) return null;
-      const payload = this.payloads.get(handle) ?? bad("EIO", "missing host byte carrier");
+      const payload = this.requirePayload(handle);
       if (payload.bytes !== null) return payload.bytes.slice();
       const source = payload.source ?? bad("EIO", "missing lazy byte source");
       return source.source;
@@ -194,7 +200,7 @@ export class HostBacking {
       this.checkMountLocked();
       if (!thistleVfsAccess(this.memory, proc, inode, 4)) bad("EACCES", "backing read denied");
       const handle = thistleVfsBacking(this.memory, inode);
-      const payload = this.payloads.get(handle) ?? bad("EIO", "missing host byte carrier");
+      const payload = this.requirePayload(handle);
       return { payload, version: thistleVfsBackingVersion(this.memory, inode), size: thistleVfsFileSize(this.memory, inode) };
     });
     const { payload, version, size } = snapshot;
@@ -214,7 +220,7 @@ export class HostBacking {
       const inode = loadU32(this.memory, state + FD_INODE);
       const handle = thistleVfsBacking(this.memory, inode);
       if (handle === 0) bad("EXDEV", "descriptor uses arena storage");
-      const payload = this.payloads.get(handle) ?? bad("EIO", "missing host byte carrier");
+      const payload = this.requirePayload(handle);
       return operation(state, inode, payload);
     });
   }
@@ -256,7 +262,7 @@ export class HostBacking {
   private residentBytes(inode: number): Uint8Array {
     const handle = thistleVfsBacking(this.memory, inode);
     if (handle !== 0) {
-      const payload = this.payloads.get(handle) ?? bad("EIO", "missing host byte carrier");
+      const payload = this.requirePayload(handle);
       return payload.bytes ?? bad("EAGAIN", "lazy descriptor requires materialisation");
     }
     checkNative(arenaInodeStatus(this.memory, inode));

@@ -1,4 +1,4 @@
-import { requireValue } from "../core/err.js";
+import { requireValue, indexedValue } from "../core/err.js";
 import { enc, Stream } from "./stream.js";
 import { ReadQueue } from "./read-queue.js";
 import type { In, Out } from "./stream.js";
@@ -290,7 +290,7 @@ export class Tty {
       );
     }
 
-    return requireValue(this.attributes[CC_OFFSET + index] ?? null, "this.attributes[CC_OFFSET + index]");
+    return requireValue(indexedValue(this.attributes, CC_OFFSET + index), "this.attributes[CC_OFFSET + index]");
   }
 
   private isControlCharacter(
@@ -345,7 +345,7 @@ export class Tty {
 
     while (
       characters.length &&
-      /\s/u.test(requireValue(characters[characters.length - 1] ?? null, "characters[characters.length - 1]"))
+      /\s/u.test(requireValue(indexedValue(characters, characters.length - 1), "characters[characters.length - 1]"))
     ) {
       this.eraseLast();
       characters = Array.from(this.line);
@@ -353,7 +353,7 @@ export class Tty {
 
     while (
       characters.length &&
-      !/\s/u.test(requireValue(characters[characters.length - 1] ?? null, "characters[characters.length - 1]"))
+      !/\s/u.test(requireValue(indexedValue(characters, characters.length - 1), "characters[characters.length - 1]"))
     ) {
       this.eraseLast();
       characters = Array.from(this.line);

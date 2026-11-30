@@ -1,4 +1,4 @@
-import { bad } from "../core/err.js";
+import { bad, mappedValue } from "../core/err.js";
 import { FD_FLAGS, FD_INODE, FD_KIND, FD_OFFSET, P_FSUID, THISTLE_FD_HOST, THISTLE_FD_READ, THISTLE_FD_WRITE, THISTLE_VFS_KIND_CHARACTER } from "../native/abi.js";
 import { loadU32, loadU64, storeU64 } from "../native/memory.js";
 import { thistleVfsIdentity, thistleVfsKind } from "../native/vfs.js";
@@ -26,7 +26,7 @@ export function registerDevice(view: HostInode, process: HostProcess, device: Ch
     if (loadU32(memory, record + P_FSUID) !== 0) bad("EPERM", "device registration requires root");
     if (thistleVfsKind(memory, view.ino) !== THISTLE_VFS_KIND_CHARACTER) bad("EINVAL", "not a character device");
     const registry = process.memory.transports.devices;
-    const previous = registry.get(view.ino) ?? null;
+    const previous = mappedValue(registry, view.ino);
     if (previous !== null && previous.identity === view.identity) bad("EBUSY", "device transport already registered");
     registry.set(view.ino, { identity: view.identity, device });
   });

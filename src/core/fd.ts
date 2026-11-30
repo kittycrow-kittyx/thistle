@@ -1,5 +1,5 @@
 import type { In, Out } from "../io/stream.js";
-import { bad } from "./err.js";
+import { bad, mappedValue } from "./err.js";
 import { HostDescriptor } from "../host/descriptor.js";
 import type { HostInode } from "../host/inode.js";
 import { readOpenDirectory, type DirectoryItem } from "../host/directory.js";
@@ -133,7 +133,7 @@ export class FdTable {
   get size(): number { return HostDescriptor.active(this.process).length; }
 
   private view(native: HostDescriptor): Fd {
-    const attached = this.capabilities.get(native.number) ?? null;
+    const attached = mappedValue(this.capabilities, native.number);
     return attached !== null && attached.matches(native) ? attached : Fd.fromNative(native);
   }
 
@@ -143,12 +143,15 @@ export class FdTable {
   }
 
   /** Return a live canonical descriptor, failing closed for an invalid slot. */
-  require(number: number): Fd { return this.get(number) ?? bad("EBADF", String(number)); }
+  require(number: number): Fd {
+    const descriptor = this.get(number);
+    return descriptor === null ? bad("EBADF", String(number)) : descriptor;
+  }
 
   has(number: number): boolean { return HostDescriptor.find(this.process, number) !== null; }
 
   /** Cleanup may release host endpoints after the process record has been reaped. */
-  attachment(number: number): Fd | null { return this.capabilities.get(number) ?? null; }
+  attachment(number: number): Fd | null { return mappedValue(this.capabilities, number); }
   attachments(): Fd[] { return [...this.capabilities.values()]; }
 
   set(number: number, descriptor: Fd): this {

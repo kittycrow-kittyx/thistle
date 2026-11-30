@@ -64,10 +64,12 @@ export class HostContext {
       parked = true;
       return view;
     } finally {
-      if (!parked) {
-        thistleExitHart(this.memory, hart, 126);
-        if (pid !== 1) checkNative(thistleProcessReap(this.memory, 0, pid));
-      }
+      if (!parked) this.discardAllocation(hart, pid);
     }
+  }
+
+  private discardAllocation(hart: number, pid: number): void {
+    thistleExitHart(this.memory, hart, 126);
+    if (pid !== 1) checkNative(thistleProcessReap(this.memory, 0, pid));
   }
 }

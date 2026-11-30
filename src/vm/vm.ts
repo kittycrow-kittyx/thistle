@@ -1,5 +1,5 @@
 import { VmFiles } from "./files.js";
-import { recoverAsync, bad, KErr } from "../core/err.js";
+import { recoverAsync, bad, KErr, indexedValue } from "../core/err.js";
 import { wasiErrnoNumbers as eno } from "../core/errno.js";
 export { wasiErrnoNumbers as legacyErrnoNumbers } from "../core/errno.js";
 import type { Sig } from "../core/proc.js";
@@ -269,7 +269,7 @@ export class Vm {
 
   private str(at: number): string {
     this.mem(at, 1); let end = at;
-    while (end < this.m.length && (this.m[end] ?? 0) !== 0 && end - at < 4096) end++;
+    while (end < this.m.length && (indexedValue(this.m, end, 0)) !== 0 && end - at < 4096) end++;
     if (end === this.m.length || end - at >= 4096) bad("ENAMETOOLONG", "native string");
     return new TextDecoder().decode(this.m.subarray(at, end));
   }

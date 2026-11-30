@@ -1,5 +1,5 @@
 import { VmFiles } from "./files.js";
-import { recoverAsync, bad, KErr } from "../core/err.js";
+import { recoverAsync, bad, KErr, mappedValue } from "../core/err.js";
 import type { Sig } from "../core/proc.js";
 import type { Sys } from "../core/sys.js";
 import { enc } from "../io/stream.js";
@@ -78,7 +78,7 @@ export class Vm64 {
     this.exec(this.pc, I64_SZ);
     const raw = this.m.read(this.pc, I64_SZ), v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
     const op = v.getUint8(0) as Op64, d = v.getUint8(1), a = v.getUint8(2), b = v.getUint8(3), im = v.getBigInt64(8, true);
-    const ins = BY64_OP.get(op) ?? null;
+    const ins = mappedValue(BY64_OP, op);
     if (!ins) return bad("ENOEXEC", `bad thistle64 opcode ${op} at 0x${this.pc.toString(16)}`);
     if (d > 31 || a > 31 || b > 31) bad("ENOEXEC", `bad thistle64 register at 0x${this.pc.toString(16)}`);
     const badf = ["f", "ff", "fff", "fi", "fx", "fmemr", "fmemw"].includes(ins.form) && d > 15 || ["ff", "fff", "fcmp", "xf", "xff"].includes(ins.form) && a > 15 || ["fff", "fcmp", "xff"].includes(ins.form) && b > 15;

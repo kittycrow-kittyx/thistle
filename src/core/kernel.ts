@@ -1,6 +1,6 @@
 import { HostContext } from "../host/context.js";
 import { App } from "../apps/base.js";
-import { recoverAsync, probe, bad, KErr, msg, requireValue } from "./err.js";
+import { recoverAsync, probe, bad, KErr, msg, requireValue, mappedValue } from "./err.js";
 import { MemIn, MemOut, enc } from "../io/stream.js";
 import type { In, Out } from "../io/stream.js";
 import { Reg, Vfs } from "../fs/vfs.js";
@@ -118,7 +118,7 @@ export class Kern {
   }
 
   init(): Proc {
-    if (this.procs.has(1)) return requireValue(this.procs.get(1) ?? null, "this.procs.get(1)");
+    if (this.procs.has(1)) return requireValue(mappedValue(this.procs, 1), "this.procs.get(1)");
     const z = new MemOut();
     const p = new Proc({ pgid: 1, cmd: "init", argv: ["init"], cwd: "/", env: this.baseEnv(), io: { sin: new MemIn(), sout: z, serr: z } }, this.canonical.create(1, 0, root));
     p.mask = 0;
@@ -167,7 +167,7 @@ export class Kern {
       this.fs.need(hit.node, p.native, 1);
       return hit.path;
     }
-    for (const d of (p.env.get("PATH") ?? "/bin").split(":")) {
+    for (const d of (mappedValue(p.env, "PATH", "/bin")).split(":")) {
       const q = `${d.replace(/\/$/, "")}/${name}`;
       const match = probe(() => {
         const hit = this.fs.at(q, p.native);
@@ -314,10 +314,10 @@ export class Kern {
 
   reap(pid: number, par: Proc | null = null): void {
     if (pid <= 2) return;
-    const p = this.procs.get(pid) ?? null;
+    const p = mappedValue(this.procs, pid);
     if (!p || !p.completed) return;
-    const owner = this.procs.get(p.ppid) ?? null;
-    const init = this.procs.get(1) ?? null;
+    const owner = mappedValue(this.procs, p.ppid);
+    const init = mappedValue(this.procs, 1);
     const parent = requireValue(par ?? owner ?? init, "canonical reaper");
     this.canonical.reap(parent.native, pid);
     this.procs.delete(pid);
@@ -367,7 +367,7 @@ export class Kern {
   }
 
   cloneFd(p: Proc, old: number, nu: number | null = null): number {
-    const f = p.fds.get(old) ?? bad("EBADF", String(old));
+    const f = p.fds.require(old);
     const n = nu ?? this.fd(p);
     if (n === old) return n;
     p.fds.inherit(n, f, false);

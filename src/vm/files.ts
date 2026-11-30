@@ -21,7 +21,7 @@ export class VmFiles {
     const stat = probe(() => this.s.stat(p), (fl & O_CREAT) ? ["ENOENT"] : []);
     const made = stat === null;
     if (made) this.s.mkfile(p, new Uint8Array(), mode || 0o666);
-    else if (fl & O_CREAT && fl & O_EXCL) bad("EEXIST", p);
+    if (!made && fl & O_CREAT && fl & O_EXCL) bad("EEXIST", p);
     const ac = fl & 3, plus = ac === O_RDWR, wr = ac === O_WRONLY || plus;
     if (!made && fl & O_TRUNC && wr) this.s.writeb(p, new Uint8Array());
     const kind = fl & O_APPEND ? plus ? "a+" : "a" : plus ? fl & O_TRUNC ? "w+" : "r+" : wr ? fl & O_TRUNC ? "w" : "ow" : "r";

@@ -88,12 +88,12 @@ export class Proc {
   }
 
   input(fd = 0): In | null {
-    const descriptor = this.fds.get(fd) ?? null;
+    const descriptor = this.fds.get(fd);
     return descriptor === null ? null : descriptor.input;
   }
 
   output(fd = 1): Out | null {
-    const descriptor = this.fds.get(fd) ?? null;
+    const descriptor = this.fds.get(fd);
     return descriptor === null ? null : descriptor.output;
   }
 

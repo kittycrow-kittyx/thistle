@@ -1,4 +1,4 @@
-import { requireValue, bad } from "../core/err.js";
+import { requireValue, bad, indexedValue } from "../core/err.js";
 
 const seg = (p: string): string[] => p.split("/").filter(x => x && x !== ".");
 export const wild = (p: string): boolean => /[*?]|\[[^\]]+\]/.test(p);
@@ -6,7 +6,7 @@ export const wild = (p: string): boolean => /[*?]|\[[^\]]+\]/.test(p);
 export const wrx = (p: string): RegExp => {
   let s = "^";
   for (let i = 0; i < p.length; i++) {
-    const c = requireValue(p[i] ?? null, "p[i]");
+    const c = requireValue(indexedValue(p, i), "p[i]");
     if (c === "*") { s += "[^/]*"; continue; }
     if (c === "?") { s += "[^/]"; continue; }
     const z = c === "[" ? p.indexOf("]", i + 1) : -1;

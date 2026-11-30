@@ -2,11 +2,8 @@
 //@cg-expect-warning
 import { errnoNumbers as eno } from "../core/errno.js";
 import { hostNumber, randomFill, readString } from "./mem64.js";
-import { ensure } from "../core/err.js";
+import { ensure, withValue, requireValue, recoverAsync, probe, bad, KErr, indexedValue, mappedValue } from "../core/err.js";
 import type { TerminalState } from "../io/stream.js";
-import { withValue } from "../core/err.js";
-import { requireValue } from "../core/err.js";
-import { recoverAsync, probe, bad, KErr } from "../core/err.js";
 import type { Errno } from "../core/err.js";
 import type { Sys } from "../core/sys.js";
 import { enc } from "../io/stream.js";
@@ -598,7 +595,7 @@ export class Rv64 {
     const work = this.sys().then(() => {
       if (!this.executionActive || exports.thistleHartStatus(0, hart) !== THISTLE_HART_WAITING) return;
       if (exports.thistleHartSetPc(0, hart, ux(pc)) !== 0 ||
-          exports.thistleResumeSyscall(0, hart, requireValue(registers[10] ?? null, "src/vm/rv64.ts:784")) !== 0) {
+          exports.thistleResumeSyscall(0, hart, requireValue(indexedValue(registers, 10), "src/vm/rv64.ts:784")) !== 0) {
         bad("EPROTO", `Thistle hart ${hart} syscall resume failed`);
       }
     }, null);
@@ -681,7 +678,7 @@ export class Rv64 {
 
   private thistleThreadExit(hart: number, code: number): void {
     const state = this.thistleThreads ?? bad("EPROTO", "no Thistle thread runtime");
-    const clear = (state.clearTid.get(hart) ?? null);
+    const clear = (mappedValue(state.clearTid, hart));
     if (clear) {
       this.mem(clear, 4, true);
       this.m.set32(clear, 0);
@@ -693,7 +690,7 @@ export class Rv64 {
   }
 
   private thistleWakeFutex(at: bigint, count: number): number {
-    const queue = (this.thistleFutexWaiters.get(at) ?? null);
+    const queue = (mappedValue(this.thistleFutexWaiters, at));
     if (!queue) return 0;
     let woken = 0;
     for (const wake of [...queue]) {
@@ -723,7 +720,7 @@ export class Rv64 {
     }
     return new Promise<bigint>(resolve => {
       let timer: ReturnType<typeof setTimeout> | null = null;
-      let queue = (this.thistleFutexWaiters.get(address) ?? null);
+      let queue = (mappedValue(this.thistleFutexWaiters, address));
       if (!queue) { queue = new Set(); this.thistleFutexWaiters.set(address, queue); }
       const listeners = queue;
       const wake: FutexWake = result => {
@@ -740,7 +737,7 @@ export class Rv64 {
   private async sys(): Promise<void> {
     // Capture the originating hart: another hart may run while this syscall awaits.
     const registers = this.x;
-    const result = await recoverAsync(() => this.call(Number(ux(requireValue(registers[17] ?? null, "syscall number")))), this.syscallFailure);
+    const result = await recoverAsync(() => this.call(Number(ux(requireValue(indexedValue(registers, 17), "syscall number")))), this.syscallFailure);
     if (this.executionActive) registers[10] = sx(result, 64);
   }
 
@@ -835,7 +832,7 @@ export class Rv64 {
         const at = ux(arg0), fl = this.nat(arg1, "pipe flags", 0xffffffff); this.mem(at, 8, true);
         if (fl & ~(O_CLOEXEC | O_NONBLOCK)) bad("EINVAL", "unsupported pipe flags");
         const [rd, wr] = this.s.pipe();
-        if (fl & O_CLOEXEC) { requireValue(this.s.p.fds.get(rd) ?? null, "src/vm/rv64.ts:1416").clo = true; requireValue(this.s.p.fds.get(wr) ?? null, "src/vm/rv64.ts:1416").clo = true; }
+        if (fl & O_CLOEXEC) { requireValue(this.s.p.fds.get(rd), "src/vm/rv64.ts:1416").clo = true; requireValue(this.s.p.fds.get(wr), "src/vm/rv64.ts:1416").clo = true; }
         this.m.set32(at, rd); this.m.set32(at + 4n, wr); return 0n;
       }
       case 61: return BigInt(this.getdents(this.fd(arg0), ux(arg1), this.nat(arg2, "directory buffer length", MAX_IO)));
@@ -914,7 +911,7 @@ export class Rv64 {
       case 175: return BigInt(this.s.euid);
       case 176: return BigInt(this.s.gid);
       case 177: return BigInt(this.s.egid);
-      case 178: return BigInt(withValue(this.thistleThreads, value => value.tids.get(this.thistleActiveHart) ?? null) ?? this.s.pid);
+      case 178: return BigInt(withValue(this.thistleThreads, value => mappedValue(value.tids, this.thistleActiveHart)) ?? this.s.pid);
       case 179: return this.sysinfo(ux(arg0));
       case 198: return BigInt(this.socket(
         this.nat(arg0, "socket domain", 0x7fffffff),
@@ -944,17 +941,17 @@ export class Rv64 {
   }
 
   private async read(fd: number, n: number): Promise<Uint8Array> {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     const input = f.input;
     if (input === null && f.inode !== 0 && n !== 0) await f.materialiseFile();
     if (input === null) return f.inode === 0 ? this.s.fdr(fd, n) : f.readFile(n);
-    let q = (this.ins.get(fd) ?? null);
+    let q = (mappedValue(this.ins, fd));
     if (!q || q.at >= q.b.length) { q = { b: await input.rd(this.s.p.ac.signal), at: 0 }; this.ins.set(fd, q); }
     const b = q.b.slice(q.at, q.at + n); q.at += b.length; return b;
   }
 
   private async write(fd: number, b: Uint8Array): Promise<number> {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     if (f.output !== null) return f.output.wr(b);
     if (f.inode === 0) return this.s.fdw(fd, b);
     if (b.length !== 0) await f.materialiseFile();
@@ -985,7 +982,7 @@ export class Rv64 {
 
     if (!this.vf) return this.execImage(path, argv.length ? argv : [path], env);
 
-    const io: StartIo = { sin: null, sout: null, serr: null }, f0 = (this.s.p.fds.get(0) ?? null), f1 = (this.s.p.fds.get(1) ?? null), f2 = (this.s.p.fds.get(2) ?? null);
+    const io: StartIo = { sin: null, sout: null, serr: null }, f0 = (this.s.p.fds.get(0)), f1 = (this.s.p.fds.get(1)), f2 = (this.s.p.fds.get(2));
     if (f0 && f0.input) io.sin = f0.input;
     if (f1 && f1.output) io.sout = f1.output;
     if (f2 && f2.output) io.serr = f2.output;
@@ -1017,7 +1014,7 @@ export class Rv64 {
 
   private async wait4(pid0: bigint, st: bigint, fl0: bigint, ru: bigint): Promise<bigint> {
     const pid = hostNumber(pid0, "wait pid"), fl = this.nat(fl0, "wait flags", 0x7fffffff);
-    const p = (pid > 0 ? (this.s.k.procs.get(pid) ?? null) : ([...this.s.p.kids].map(n => (this.s.k.procs.get(n) ?? null)).find(q => q !== null) ?? null)) ?? bad("ECHILD", String(pid));
+    const p = (pid > 0 ? (mappedValue(this.s.k.procs, pid)) : ([...this.s.p.kids].map(n => (mappedValue(this.s.k.procs, n))).find(q => q !== null) ?? null)) ?? bad("ECHILD", String(pid));
     if (p.ppid !== this.s.pid) bad("ECHILD", String(pid));
     if ((fl & 1) && !p.completed) return 0n;
     const code = await p.done, sig = p.sig;
@@ -1064,7 +1061,7 @@ export class Rv64 {
       ensure(!(ac !== 0 || fl & (O_CREAT | O_TRUNC)), () => bad("EISDIR", path));
 
       const n = this.s.openDir(path);
-      requireValue(this.s.p.fds.get(n) ?? null, "src/vm/rv64.ts:1639").clo = !!(fl & O_CLOEXEC);
+      requireValue(this.s.p.fds.get(n), "src/vm/rv64.ts:1639").clo = !!(fl & O_CLOEXEC);
       return n;
     }
 
@@ -1109,7 +1106,7 @@ export class Rv64 {
           : "r";
 
     const n = this.s.open(path, kind, mode || 0o666);
-    requireValue(this.s.p.fds.get(n) ?? null, "src/vm/rv64.ts:1673").clo = !!(fl & O_CLOEXEC);
+    requireValue(this.s.p.fds.get(n), "src/vm/rv64.ts:1673").clo = !!(fl & O_CLOEXEC);
     return n;
   }
 
@@ -1167,7 +1164,7 @@ export class Rv64 {
      * This lets musl probe /var/run/nscd/socket and then fall back to
      * the local passwd and group databases.
      */
-    if (name.length === 0 || (name[0] ?? null) === 0) {
+    if (name.length === 0 || (indexedValue(name, 0)) === 0) {
       return -111n;
     }
 
@@ -1178,7 +1175,7 @@ export class Rv64 {
     const old = this.fd(old0), nu = this.fd(nu0), fl = this.nat(fl0, "dup flags", 0xffffffff);
     if (old === nu || fl & ~O_CLOEXEC) bad("EINVAL", "invalid dup3 arguments");
     const n = this.s.dup(old, nu);
-    requireValue(this.s.p.fds.get(n) ?? null, "src/vm/rv64.ts:1749").clo = !!(fl & O_CLOEXEC);
+    requireValue(this.s.p.fds.get(n), "src/vm/rv64.ts:1749").clo = !!(fl & O_CLOEXEC);
     if (this.localSockets.has(old)) this.localSockets.add(n);
     this.events.duplicate(old, n);
     return n;
@@ -1194,11 +1191,11 @@ export class Rv64 {
   }
 
   private fcntl(fd: number, cmd: number, arg: bigint): number {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     if (cmd === 0 || cmd === 1030) {
       const min = this.nat(arg, "descriptor minimum", 255);
       const q = this.s.dup(fd, this.s.p.fds.next(Math.max(3, min)));
-      requireValue(this.s.p.fds.get(q) ?? null, "src/vm/rv64.ts:1770").clo = cmd === 1030;
+      requireValue(this.s.p.fds.get(q), "src/vm/rv64.ts:1770").clo = cmd === 1030;
       (this.localSockets.has(fd)) && (this.localSockets.add(q));
       this.events.duplicate(fd, q);
       return q;
@@ -1327,10 +1324,10 @@ export class Rv64 {
   }
 
   private getdents(fd: number, at: bigint, n: number): number {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     const a = this.s.fdList(fd), out = new Uint8Array(n), v = new DataView(out.buffer); let pos = 0;
     while (f.pos < a.length) {
-      const [name, q] = requireValue(a[f.pos] ?? null, "src/vm/rv64.ts:1900"), b = enc(name + "\0"), z = (19 + b.length + 7) & -8;
+      const [name, q] = requireValue(indexedValue(a, f.pos), "src/vm/rv64.ts:1900"), b = enc(name + "\0"), z = (19 + b.length + 7) & -8;
       if (pos + z > n) { ensure(pos, () => bad("EINVAL", "directory buffer is too small")); break; }
       v.setBigUint64(pos, BigInt(q.ino), true); v.setBigUint64(pos + 8, BigInt(f.pos + 1), true); v.setUint16(pos + 16, z, true);
       out[pos + 18] = q.kind === "dir" ? 4 : q.kind === "file" ? 8 : q.kind === "link" ? 10 : 2; out.set(b, pos + 19);
@@ -1340,7 +1337,7 @@ export class Rv64 {
   }
 
   private async pread(fd: number, at: bigint, n: number, off: number): Promise<number> {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     await f.materialiseFile();
     const old = f.pos; f.pos = off;
     try { const b = this.s.fdr(fd, n); this.mem(at, b.length, true); this.m.write(at, b); return b.length; }
@@ -1348,7 +1345,7 @@ export class Rv64 {
   }
 
   private async pwrite(fd: number, at: bigint, n: number, off: number): Promise<number> {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     await f.materialiseFile();
     const old = f.pos; f.pos = off;
     try { this.mem(at, n); return this.s.fdw(fd, this.m.read(at, n)); }
@@ -1381,7 +1378,7 @@ break; }
   private stat(p: string, at: bigint, follow = true): bigint { this.putStat(this.s.stat(p, follow), at); return 0n; }
 
   private fstat(fd: number, at: bigint): bigint {
-    const f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const f = this.s.p.fds.require(fd);
     if (this.events.has(fd)) {
       this.putStat({
         ino: fd + 1, kind: "char", mode: 0o600,
@@ -1458,13 +1455,13 @@ break; }
     if (fl & ~0x1100) bad("EINVAL", "unsupported utimensat flags");
     let p: string;
     if (!p0) {
-      const fd = this.fd(fd0), f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+      const fd = this.fd(fd0), f = this.s.p.fds.require(fd);
       p = f.path ?? bad("EBADF", String(fd));
     } else {
       const raw = this.str(p0);
       switch (true) {
 case !!(!raw && fl & 0x1000): {
-        const fd = this.fd(fd0), f = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+        const fd = this.fd(fd0), f = this.s.p.fds.require(fd);
         p = f.path ?? bad("EBADF", String(fd));
 
 break; }
@@ -1494,7 +1491,7 @@ default: { p = this.path(fd0, raw); }
     this.mem(at, 4, op === 1 || op === 10);
     if (op === 1 || op === 10 || op === 3 || op === 4) return 0n;
     if (op !== 0 && op !== 9) return -38n;
-    if (op === 9 && !ux(requireValue(this.x[15] ?? null, "src/vm/rv64.ts:2049"))) bad("EINVAL", "empty futex bitset");
+    if (op === 9 && !ux(requireValue(indexedValue(this.x, 15), "src/vm/rv64.ts:2049"))) bad("EINVAL", "empty futex bitset");
     if (this.m.u32(at) !== Number(ux(val0) & 0xffffffffn)) return -11n;
     if (!to0) { await this.s.yield(); return 0n; } // A lone task may wake spuriously; POSIX permits that dance.
     const to = ux(to0), ms = this.readTs(to);
@@ -1609,7 +1606,7 @@ default: { p = this.path(fd0, raw); }
   }
 
   private getLimit(res: number): [bigint, bigint] {
-    const hit = (this.rlim.get(res) ?? null); if (hit) return hit;
+    const hit = (mappedValue(this.rlim, res)); if (hit) return hit;
     const mem = BigInt(this.s.k.lim.mem), fs = BigInt(this.s.k.fs.cap), stack = BigInt(this.s.k.lim.stack);
     let q: [bigint, bigint];
     switch (true) {
@@ -1668,7 +1665,7 @@ default: { q = [MASK, MASK]; }
     const fixed = (flags & 0x100010) === 0x10;
     if ((flags & 0x20) !== 0 && fixed) this.flushShared(ux(addr0), length);
     if ((flags & 0x20) !== 0) return thistleMapHostAnonymous(memory, hart, ux(addr0), len0, prot0, flags0);
-    const fd = this.fd(fd0), file = this.s.p.fds.get(fd) ?? bad("EBADF", String(fd));
+    const fd = this.fd(fd0), file = this.s.p.fds.require(fd);
     if (!file.rd || file.inode === 0) return -9n;
     if ((flags & 3) === 1 && (prot & 2) !== 0 && !file.wr) return -13n;
     await file.materialiseFile();

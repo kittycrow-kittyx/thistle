@@ -1,5 +1,5 @@
 import { thistleProcessFinish, thistleProcessSetHostState, thistleProcessQueueSignal, thistleProcessSignalMask } from "../native/process-host.js";
-import { bad } from "../core/err.js";
+import { bad, indexedValue } from "../core/err.js";
 import type { ProcCred } from "../fs/vfs.js";
 import {
   C_PROCESS_LOCK, C_PROCESS_CAPACITY, C_CREDENTIAL_LOCK, C_VFS_GENERATION, P_PID, P_RUID, P_EUID, P_SUID,
@@ -189,7 +189,7 @@ export class HostProcess {
   setGroups(groups: readonly number[]): void {
     withImage(this.memory, Math.max(4, groups.length * 4), input => this.withRecord(() => {
       for (let index = 0; index < groups.length; index++) {
-        const gid = groups[index] ?? 0xffffffff;
+        const gid = indexedValue(groups, index, 0xffffffff);
         const valid = Number.isInteger(gid) && gid >= 0 && gid < 0xffffffff;
         storeU32(this.memory, input + index * 4, valid ? gid : 0xffffffff);
       }
@@ -204,7 +204,7 @@ export class HostProcess {
     withImage(this.memory, 36 + credentials.groups.length * 4, input => this.withRecord(() => {
       const values = [...ids, credentials.groups.length, ...credentials.groups];
       for (let index = 0; index < values.length; index++) {
-        const value = values[index] ?? 0xffffffff;
+        const value = indexedValue(values, index, 0xffffffff);
         const valid = Number.isInteger(value) && value >= 0 && value < 0xffffffff;
         storeU32(this.memory, input + index * 4, valid ? value : 0xffffffff);
       }
