@@ -120,6 +120,18 @@ for (const mounted of [true, false]) test(`guest file syscalls ${mounted ? "use 
   assert.equal(call(134, [0n, 0n, 0x210300n, 8n]), -22n);
   assert.equal(call(134, [2n, 0n, 0x210300n, 16n]), -22n);
   assert.equal(call(134, [2n, 0n, 0x200000n, 8n]), -14n);
+  // Native signal masks retain their canonical value and never block KILL or STOP.
+  storeU32(memory, dataPage + 0x340, 0x40102);
+  storeU32(memory, dataPage + 0x344, 0);
+  assert.equal(call(135, [0n, 0x210340n, 0x210348n, 8n]), 0n);
+  assert.equal(loadU32(memory, dataPage + 0x348), 0);
+  assert.equal(call(135, [99n, 0n, 0x210348n, 8n]), 0n);
+  assert.equal(loadU32(memory, dataPage + 0x348), 2);
+  assert.equal(call(135, [1n, 0x210340n, 0x210348n, 8n]), 0n);
+  assert.equal(loadU32(memory, dataPage + 0x348), 2);
+  assert.equal(call(135, [0n, 0n, 0x210348n, 8n]), 0n);
+  assert.equal(loadU32(memory, dataPage + 0x348), 0);
+  assert.equal(call(135, [0n, 0x200000n, 0x200000n, 8n]), -14n);
   // Linux startup registers a clear-child-tid word in guest memory.
   storeU32(memory, dataPage + 0x200, 123);
   assert.equal(call(96, [0x210200n]), 1n);

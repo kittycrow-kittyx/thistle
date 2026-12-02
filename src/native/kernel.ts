@@ -180,6 +180,8 @@ import {
   P_MAP_NEXT,
   P_MAP_TABLE,
   P_UMASK,
+  P_SIGNAL_MASK,
+  P_SIGNAL_PENDING,
   P_PHDR,
   P_PHENT,
   P_PHNUM,
@@ -2711,6 +2713,36 @@ const querySignalAction = (memory: ThistleMemory, hart: U32): I32 => {
   return internalSyscall(memory, hart, 0n);
 };
 
+/** Process-owned masks support a native single-thread guest; pending delivery
+ * is still delegated rather than silently discarding an unblocked signal. */
+const nativeSignalMaskLocked = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {
+  const how = x(memory, hart, 10);
+  const input = ux(x(memory, hart, 11)), output = ux(x(memory, hart, 12));
+  if (x(memory, hart, 13) !== 8n || input !== 0n && (how < 0n || how > 2n)) return internalSyscall(memory, hart, -22n);
+  if (input !== 0n && !guestAllowed(memory, hart, input, 8, THISTLE_SEGMENT_READ)) return internalSyscall(memory, hart, -14n);
+  if (output !== 0n && (!guestAllowed(memory, hart, output, 8, THISTLE_SEGMENT_WRITE) || !guestWritable(memory, hart, output, 8))) return internalSyscall(memory, hart, -14n);
+  const old = atomicLoadU64(memory, proc + P_SIGNAL_MASK);
+  const requested = input === 0n ? old : guestLoadU64(memory, hart, input, 8);
+  const changed = input === 0n ? old : how === 0n ? old | requested : how === 1n ? old & ~requested : requested;
+  const next = changed & ~0x40100n;
+  const pending = loadU32(memory, proc + P_SIGNAL_PENDING);
+  if (input !== 0n && pending !== 0 && (next & (1n << word(pending - 1))) === 0n) return fallbackSyscall(memory, hart);
+  if (output !== 0n && !guestStoreU64(memory, hart, output, old, 8)) return internalSyscall(memory, hart, -14n);
+  if (input !== 0n) atomicStoreU64(memory, proc + P_SIGNAL_MASK, next);
+  return internalSyscall(memory, hart, 0n);
+};
+
+const nativeSignalMask = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {
+  if (proc === INVALID_POINTER) return internalSyscall(memory, hart, -3n);
+  if (!acquire(memory, C_PROCESS_LOCK)) {
+    setPc(memory, hart, loadU64(memory, hartAt(hart) + H_PC) - 4n);
+    return THISTLE_BATCH_CONTENDED;
+  }
+  const result = nativeSignalMaskLocked(memory, hart, proc);
+  release(memory, C_PROCESS_LOCK);
+  return result;
+};
+
 /** Native single-thread registration; hosted thread management retains its own syscall path. */
 const setTidAddress = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {
   if (proc === INVALID_POINTER) return internalSyscall(memory, hart, -3n);
@@ -2912,6 +2944,7 @@ const kernelSyscall = (memory: ThistleMemory, hart: U32, nowMicros: I64): I32 =>
   if (number === 93 || number === 94) return exitProcess(memory, hart, proc);
   if (number === 96 && !hostTransport(memory) && !sharedProcessThread(memory, hart)) return setTidAddress(memory, hart, proc);
   if (number === 134 && !hostTransport(memory) && x(memory, hart, 11) === 0n) return querySignalAction(memory, hart);
+  if (number === 135 && !hostTransport(memory) && !sharedProcessThread(memory, hart)) return nativeSignalMask(memory, hart, proc);
   // The mounted filesystem is authoritative, independent of the compiler target.
   // Without a mount, the embedding system owns filesystem operations.
   const mountedVfs = thistleVfsLoaded(memory);
