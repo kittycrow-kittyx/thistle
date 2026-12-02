@@ -1,8 +1,8 @@
 import { requireValue } from "../core/err.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { directMemory, storeU8, storeU32, loadU8 } from "../native/memory.js";
-import { THISTLE_BATCH_BUDGET, THISTLE_BATCH_SYSCALL, THISTLE_SEGMENT_READ, THISTLE_SEGMENT_WRITE, THISTLE_SEGMENT_EXECUTE } from "../native/abi.js";
+import { directMemory, storeU8, storeU32, loadU8, loadU32 } from "../native/memory.js";
+import { THISTLE_BATCH_BUDGET, THISTLE_BATCH_SYSCALL, THISTLE_BATCH_EXITED, THISTLE_SEGMENT_READ, THISTLE_SEGMENT_WRITE, THISTLE_SEGMENT_EXECUTE } from "../native/abi.js";
 import { thistleKernelInit, thistleKernelInitWithVfs, thistleHartInit, thistleProcessInit, thistleImageReserve, thistleImageRelease, thistleImageBegin,
   thistleImageSegment, thistleImageFinish, thistleHartSetPc, thistleHartSetX, thistleHartGetX, thistleRunRv64Batch,
   thistleProcessRecord, thistleVfsUnlink, thistleDescriptorInode, thistleStackPrepare, thistleResumeSyscall, thistleGuestPage, thistleMapHostFile, thistleUnmapHostFile, thistleProcessMapCount } from "../native/kernel.js";
@@ -113,4 +113,13 @@ for (const mounted of [true, false]) test(`guest file syscalls ${mounted ? "use 
   assert.equal(call(56, [-100n, 0x210000n, 0x201n]), 3n);
   assert.equal(thistleVfsFileSize(memory, inode), 0n);
   assert.equal(call(57, [3n]), 0n);
+  // Linux startup registers a clear-child-tid word in guest memory.
+  storeU32(memory, dataPage + 0x200, 123);
+  assert.equal(call(96, [0x210200n]), 1n);
+  assert.equal(loadU32(memory, dataPage + 0x200), 123);
+  thistleHartSetPc(memory, 0, 0x200000n);
+  thistleHartSetX(memory, 0, 17, 93n);
+  thistleHartSetX(memory, 0, 10, 0n);
+  assert.equal(thistleRunRv64Batch(memory, 0, 1, 0n, -1), THISTLE_BATCH_EXITED);
+  assert.equal(loadU32(memory, dataPage + 0x200), 0);
 });

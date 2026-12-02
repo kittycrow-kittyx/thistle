@@ -1,6 +1,6 @@
 import {
   C_MAX_HARTS, C_PROCESS_LOCK, H_EVENT, H_FAULT, H_FCSR, H_HOST_OPERATION,
-  H_PROCESS_SLOT, H_RESERVATION, H_STATUS, H_X, H_F, H_EXIT_CODE,
+  H_PROCESS_SLOT, H_RESERVATION, H_STATUS, H_X, H_F, H_EXIT_CODE, H_CLEAR_CHILD_TID,
   P_LEADER_HART, P_STATE, P_PID, P_EXIT_CODE, P_SEGMENT_COUNT, P_IMAGE_ENTRY, P_VFORK_CHILD, P_VFORK_PARENT,
   P_SIGNAL_PENDING, P_SIGNAL_LAST, P_SIGNAL_MASK,
   THISTLE_HART_EMPTY, THISTLE_HART_EXITED, THISTLE_HART_RUNNABLE,
@@ -23,6 +23,7 @@ const resetRegisters = (memory: ThistleMemory, at: Ptr): void => {
   atomicStoreI32(memory, at + H_HOST_OPERATION, 0);
   atomicStoreI32(memory, at + H_EXIT_CODE, 0);
   storeI64(memory, at + H_RESERVATION, -1n);
+  storeU64(memory, at + H_CLEAR_CHILD_TID, 0n);
 };
 
 const runImageLocked = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {

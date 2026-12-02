@@ -122,3 +122,5 @@ The shared-file mapping flag avoids scanning the map table for ordinary guest st
 Guest batches with multiple shared views yield after a mapped write, allowing the byte transport to publish the change before another guest instruction. `thistleMarkGuestWrite` returns one when shared bytes were marked, zero for other writes, and a negative errno on failure.
 
 `thistleVforkBegin` and `thistleVforkRelease` manage the native address-space lease. A parked parent cannot resume its clone syscall until release.
+
+For a native single-thread process, Linux syscall 96 registers a guest clear-child-tid address and returns the process ID. Native exit clears the registered word if writable; executable replacement discards the registration. Hosted and secondary-thread requests retain their existing dispatch. Native futex wake and multi-thread lifecycle support are separate requirements.

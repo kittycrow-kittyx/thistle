@@ -63,6 +63,7 @@ import {
   H_FCSR,
   H_FLOAT_SCRATCH,
   H_SHARED_WRITE,
+  H_CLEAR_CHILD_TID,
   H_HOST_TO_WASM,
   H_HOST_ADDRESS,
   H_HOST_DESCRIPTOR,
@@ -2694,9 +2695,27 @@ const mountedFileSyscall = (memory: ThistleMemory, hart: U32, proc: Ptr, number:
   return internalSyscall(memory, hart, result);
 };
 
+/** Native single-thread registration; hosted thread management retains its own syscall path. */
+const setTidAddress = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {
+  if (proc === INVALID_POINTER) return internalSyscall(memory, hart, -3n);
+  storeU64(memory, hartAt(hart) + H_CLEAR_CHILD_TID, ux(x(memory, hart, 10)));
+  return internalSyscall(memory, hart, procId(memory, proc, P_PID));
+};
+
+const clearChildTid = (memory: ThistleMemory, hart: U32): void => {
+  const at = hartAt(hart) + H_CLEAR_CHILD_TID;
+  const address = loadU64(memory, at);
+  storeU64(memory, at, 0n);
+  // Linux ignores a failed clear at exit. The address is guest virtual memory.
+  if (address !== 0n && guestAllowed(memory, hart, address, 4, THISTLE_SEGMENT_WRITE)) {
+    guestStoreU64(memory, hart, address, 0n, 4);
+  }
+};
+
 const exitProcess = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {
   const at = hartAt(hart);
   const code = wordToI32(x(memory, hart, 10));
+  clearChildTid(memory, hart);
   storeI32(memory, at + H_EXIT_CODE, code);
   if (proc !== INVALID_POINTER) {
     atomicStoreI32(memory, proc + P_EXIT_CODE, code);
@@ -2875,6 +2894,7 @@ const kernelSyscall = (memory: ThistleMemory, hart: U32, nowMicros: I64): I32 =>
   bump(memory, at + H_KERNEL_SYSCALLS);
   if (sharedProcessThread(memory, hart) && number === 93) return fallbackSyscall(memory, hart);
   if (number === 93 || number === 94) return exitProcess(memory, hart, proc);
+  if (number === 96 && !hostTransport(memory) && !sharedProcessThread(memory, hart)) return setTidAddress(memory, hart, proc);
   // The mounted filesystem is authoritative, independent of the compiler target.
   // Without a mount, the embedding system owns filesystem operations.
   const mountedVfs = thistleVfsLoaded(memory);

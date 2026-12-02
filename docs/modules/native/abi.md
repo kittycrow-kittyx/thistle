@@ -392,3 +392,5 @@ Each process has 256 descriptor slots of 32 bytes. The identity at offset 12 cha
 `M_VIEW_VERSION` retains the last materialised inode payload revision in each mapping. Mapping records now occupy 56 bytes in the unreleased candidate ABI. `H_SHARED_WRITE` marks a batch containing mapped writes. `P_SHARED_FILE_MAPS` uses bit 0 for shared views, bit 1 for retained shared write rights and bit 2 for multiple shared views.
 
 `P_VFORK_CHILD` and `P_VFORK_PARENT` hold reciprocal process IDs during a vfork address-space lease. Zero means no lease.
+
+The hart's `H_CLEAR_CHILD_TID` word stores the native clear-child-tid guest address. It is reset on image replacement.
