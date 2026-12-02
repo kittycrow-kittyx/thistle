@@ -2695,6 +2695,22 @@ const mountedFileSyscall = (memory: ThistleMemory, hart: U32, proc: Ptr, number:
   return internalSyscall(memory, hart, result);
 };
 
+/** Native processes start with default dispositions. Queries are supported
+ * independently of the still-unimplemented signal-handler installation ABI. */
+const querySignalAction = (memory: ThistleMemory, hart: U32): I32 => {
+  const signal = x(memory, hart, 10), old = ux(x(memory, hart, 12));
+  if (signal < 1n || signal > 64n || x(memory, hart, 13) !== 8n) return internalSyscall(memory, hart, -22n);
+  if (old === 0n) return internalSyscall(memory, hart, 0n);
+  // RISC-V kernel sigaction has handler, flags and one 64-bit signal mask.
+  if (!guestAllowed(memory, hart, old, 24, THISTLE_SEGMENT_WRITE) || !guestWritable(memory, hart, old, 24)) return internalSyscall(memory, hart, -14n);
+  let offset: U32 = 0;
+  while (offset < 24) {
+    if (!guestStoreU64(memory, hart, old + ux(word(offset)), 0n, 8)) return internalSyscall(memory, hart, -14n);
+    offset += 8;
+  }
+  return internalSyscall(memory, hart, 0n);
+};
+
 /** Native single-thread registration; hosted thread management retains its own syscall path. */
 const setTidAddress = (memory: ThistleMemory, hart: U32, proc: Ptr): I32 => {
   if (proc === INVALID_POINTER) return internalSyscall(memory, hart, -3n);
@@ -2895,6 +2911,7 @@ const kernelSyscall = (memory: ThistleMemory, hart: U32, nowMicros: I64): I32 =>
   if (sharedProcessThread(memory, hart) && number === 93) return fallbackSyscall(memory, hart);
   if (number === 93 || number === 94) return exitProcess(memory, hart, proc);
   if (number === 96 && !hostTransport(memory) && !sharedProcessThread(memory, hart)) return setTidAddress(memory, hart, proc);
+  if (number === 134 && !hostTransport(memory) && x(memory, hart, 11) === 0n) return querySignalAction(memory, hart);
   // The mounted filesystem is authoritative, independent of the compiler target.
   // Without a mount, the embedding system owns filesystem operations.
   const mountedVfs = thistleVfsLoaded(memory);

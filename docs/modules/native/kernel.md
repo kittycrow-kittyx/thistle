@@ -124,3 +124,5 @@ Guest batches with multiple shared views yield after a mapped write, allowing th
 `thistleVforkBegin` and `thistleVforkRelease` manage the native address-space lease. A parked parent cannot resume its clone syscall until release.
 
 For a native single-thread process, Linux syscall 96 registers a guest clear-child-tid address and returns the process ID. Native exit clears the registered word if writable; executable replacement discards the registration. Hosted and secondary-thread requests retain their existing dispatch. Native futex wake and multi-thread lifecycle support are separate requirements.
+
+Native Linux syscall 134 supports query-only requests for the initial default dispositions with the RV64 kernel's 24-byte action structure and 8-byte mask size. Handler installation is still explicitly delegated; it is not reported as successful by native code.

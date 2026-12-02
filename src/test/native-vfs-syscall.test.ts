@@ -113,6 +113,13 @@ for (const mounted of [true, false]) test(`guest file syscalls ${mounted ? "use 
   assert.equal(call(56, [-100n, 0x210000n, 0x201n]), 3n);
   assert.equal(thistleVfsFileSize(memory, inode), 0n);
   assert.equal(call(57, [3n]), 0n);
+  // A default signal disposition query writes the exact RV64 kernel layout.
+  for (let offset = 0; offset < 24; offset += 4) storeU32(memory, dataPage + 0x300 + offset, 0xffffffff);
+  assert.equal(call(134, [2n, 0n, 0x210300n, 8n]), 0n);
+  for (let offset = 0; offset < 24; offset += 4) assert.equal(loadU32(memory, dataPage + 0x300 + offset), 0);
+  assert.equal(call(134, [0n, 0n, 0x210300n, 8n]), -22n);
+  assert.equal(call(134, [2n, 0n, 0x210300n, 16n]), -22n);
+  assert.equal(call(134, [2n, 0n, 0x200000n, 8n]), -14n);
   // Linux startup registers a clear-child-tid word in guest memory.
   storeU32(memory, dataPage + 0x200, 123);
   assert.equal(call(96, [0x210200n]), 1n);
